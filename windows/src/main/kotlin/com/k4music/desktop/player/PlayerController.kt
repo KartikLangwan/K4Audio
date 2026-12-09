@@ -353,7 +353,20 @@ class PlayerController(private val mpv: Mpv, private val resolver: StreamResolve
     fun move(from: Int, to: Int) = scope.launch {
         val s = _state.value
         if (from !in s.queue.indices || to !in s.queue.indices || from == to) return@launch
+        val moved = s.queue[from]
         val queue = s.queue.toMutableList().apply { add(to, removeAt(from)) }
+        // Keep the pre-shuffle order in step, so turning shuffle off does not undo the move.
+        unshuffled = unshuffled?.let { list ->
+            val at = list.indexOf(moved)
+            if (at < 0) list else {
+                val next = queue.getOrNull(to + 1)
+                list.toMutableList().apply {
+                    removeAt(at)
+                    val before = if (next != null) indexOf(next) else -1
+                    add(if (before >= 0) before else size, moved)
+                }
+            }
+        }
         val index = when (s.index) {
             from -> to
             in (from + 1)..to -> s.index - 1
@@ -368,6 +381,10 @@ class PlayerController(private val mpv: Mpv, private val resolver: StreamResolve
         generation++
         queueGeneration++
         loadJob?.cancel()
+        // The timer belongs to the queue that is going away; otherwise it would pause
+        // whatever the user starts playing next.
+        sleepJob?.cancel()
+        sleepJob = null
         radio = null
         radioJob?.cancel()
         resolver.precache(emptyList())
@@ -473,6 +490,28 @@ class PlayerController(private val mpv: Mpv, private val resolver: StreamResolve
     }
     fun cycleRepeat() { Settings.repeatMode = Settings.repeatMode.next }
 
+    private val _abLoop = MutableStateFlow<Pair<Double?, Double?>>(null to null)
+    /** A-B loop (Spicetify's "Loopy loop"): points A and B of the current song; either may be unset. */
+    val abLoop: StateFlow<Pair<Double?, Double?>> = _abLoop.asStateFlow()
+
+    /** First call marks A at the current position, the second marks B and starts looping, the third clears the loop. */
+    fun cycleAbLoop() {
+        val (a, b) = _abLoop.value
+        val here = _position.value
+        fun at(seconds: Double) = "%.3f".format(java.util.Locale.ROOT, seconds)
+        when {
+            a == null -> { _abLoop.value = here to null; mpv.set("ab-loop-a", at(here)) }
+            b == null && here > a + 0.5 -> { _abLoop.value = a to here; mpv.set("ab-loop-b", at(here)) }
+            else -> clearAbLoop()
+        }
+    }
+
+    private fun clearAbLoop() {
+        if (_abLoop.value == (null to null)) return
+        _abLoop.value = null to null
+        mpv.set("ab-loop-a", "no"); mpv.set("ab-loop-b", "no")
+    }
+
     fun setShuffle(enabled: Boolean) = scope.launch {
         if (Settings.shuffleEnabled == enabled) return@launch
         Settings.shuffleEnabled = enabled
@@ -554,6 +593,7 @@ class PlayerController(private val mpv: Mpv, private val resolver: StreamResolve
         if (listenedTrack?.id != track.id) {
             flushListening()
             listenedTrack = track
+            clearAbLoop() // a loop belongs to one song
         }
         lastPosition = startSeconds
         wantPlaying = autoPlay

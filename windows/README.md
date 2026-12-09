@@ -16,7 +16,7 @@ They are not in git. Put them in `windows/downloads/`; `verifyNativeTools` check
 | --- | --- | --- |
 | `yt-dlp_win.zip` | yt-dlp release `2026.08.19`, asset `yt-dlp_win.zip` | `30b4c14aafab6082becff7881e41b76df46dc43ea7633479410a91e29da492bf` |
 | `qjs-windows-x86_64.exe` | QuickJS (qjs) Windows x86-64 build | `2aeabf0092c3262d6b2609824418f7dd7ed1f1df939f73b2b15645230cac0d77` |
-| `mpv/libmpv-2.dll` | `mpv-dev-x86_64-20261013-git-9d144e57b6.7z` from the mpv-player-windows libmpv builds | `5080e00cd114f3dfc0eb87f35068fec70afc8bfd6fc29dca4b79c874a42485ee` |
+| `mpv/libmpv-2.dll` | `mpv-dev-x86_64-20261101-git-48fca90e8c.7z` from the mpv-player-windows libmpv builds | `f40293dc5f4012f3f7bcc79de2b9bfb66309b87dbd33a47ee49ebff716eb8154` |
 | `innosetup/ISCC.exe` | portable Inno Setup 7.1.0 (only for `packageInstaller`) | not pinned |
 
 The installed app refreshes yt-dlp by itself once a week (`Maintenance.updateYtDlpIfDue`); the pinned zip is only the version that ships.

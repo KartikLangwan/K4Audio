@@ -48,8 +48,8 @@ fun BottomBar(
 ) {
     val palette = LocalAppearance.current.colorPalette
 
-    Column(modifier.fillMaxWidth().background(palette.background1)) {
-        HorizontalDivider(color = palette.text.copy(alpha = 0.06f))
+    Column(modifier.fillMaxWidth().background(palette.background1.copy(alpha = if (palette.isDark) 0.76f else 0.92f))) {
+        HorizontalDivider(color = palette.text.copy(alpha = if (palette.isDark) 0.10f else 0.16f))
         NavigationBar(
             containerColor = Color.Transparent,
             windowInsets = WindowInsets(0, 0, 0, 0),

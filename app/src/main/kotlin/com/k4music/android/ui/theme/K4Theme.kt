@@ -1,5 +1,7 @@
 package com.k4music.android.ui.theme
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -8,11 +10,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.Dp
 import androidx.core.graphics.toColorInt
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -20,7 +26,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.shape.RoundedCornerShape
 import com.k4music.app.R
 import com.k4music.core.ui.Appearance
 
@@ -103,13 +108,47 @@ fun Modifier.k4Backdrop(accent: Color, dark: Boolean) = drawWithCache {
     val big = maxOf(size.width, size.height)
     fun glow(color: Color, x: Float, y: Float, radius: Float) =
         Brush.radialGradient(listOf(color, Color.Transparent), Offset(size.width * x, size.height * y), big * radius)
-    val soft = if (isMonochrome(accent)) 0.25f else 1f // a white accent glows only faintly: black stays black
+    val soft = if (isMonochrome(accent)) 0.45f else 1f // keep the monochrome identity, with enough light for glass edges
     val top = glow(accent.copy(alpha = (if (dark) 0.30f else 0.18f) * soft), 0.08f, 0.10f, 0.72f)
     val bottom = glow(lerp(accent, Color.White, 0.35f).copy(alpha = (if (dark) 0.16f else 0.10f) * soft), 1f, 0.92f, 0.62f)
     onDrawBehind {
         drawRect(top)
         drawRect(bottom)
     }
+}
+
+/** Lightweight glass: cached static washes and a hairline edge, with no blur or per-frame work. */
+fun Modifier.k4GlassSurface(accent: Color, dark: Boolean, radius: Dp = 18.dp): Modifier {
+    val shape = RoundedCornerShape(radius)
+    val fill = if (dark) Color(0xFF1B1A20).copy(alpha = 0.72f) else Color(0xFFF7F6FB).copy(alpha = 0.78f)
+    return clip(shape)
+        .background(fill, shape)
+        .drawWithCache {
+            val corner = CornerRadius(radius.toPx())
+            val wash = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (dark) 0.055f else 0.20f),
+                    accent.copy(alpha = if (dark) 0.065f else 0.045f),
+                    Color.Transparent
+                ),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height)
+            )
+            val edge = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (dark) 0.18f else 0.58f),
+                    accent.copy(alpha = if (dark) 0.20f else 0.14f),
+                    Color.White.copy(alpha = if (dark) 0.07f else 0.42f)
+                ),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height)
+            )
+            val stroke = 1.dp.toPx()
+            onDrawBehind {
+                drawRoundRect(wash, cornerRadius = corner)
+                drawRoundRect(edge, cornerRadius = corner, style = Stroke(stroke))
+            }
+        }
 }
 
 // ponytail: parseHexColor tolerates malformed input with a fallback; never throws.

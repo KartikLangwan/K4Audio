@@ -110,7 +110,7 @@ fun SearchScreen(query: String) {
         if (query.isNotBlank()) {
             Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Tab.entries.forEach { t ->
-                    FilterChip(selected = t == tab, onClick = { tab = t }, label = { Text(stringResource(t.title)) })
+                    FilterChip(shape = androidx.compose.foundation.shape.CircleShape, selected = t == tab, onClick = { tab = t }, label = { Text(stringResource(t.title)) })
                 }
             }
             when (tab) {

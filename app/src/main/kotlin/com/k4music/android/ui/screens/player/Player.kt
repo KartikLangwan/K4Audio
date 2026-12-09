@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -93,6 +94,7 @@ import com.k4music.android.ui.components.themed.SliderDialogBody
 import com.k4music.android.ui.modifiers.PinchDirection
 import com.k4music.android.ui.modifiers.pinchToToggle
 import com.k4music.android.ui.screens.audioRoute
+import com.k4music.android.ui.theme.k4GlassSurface
 import com.k4music.android.utils.DisposableListener
 import com.k4music.android.utils.Pip
 import com.k4music.android.utils.forceSeekToNext
@@ -541,6 +543,15 @@ private fun MiniPlayer(
 ) {
     val palette = LocalAppearance.current.colorPalette
     val metadata = mediaItem.mediaMetadata
+    val thumbnailSizePx = Dimensions.thumbnails.song.px
+    val thumbnail = remember(metadata.artworkUri, thumbnailSizePx) { metadata.artworkUri?.thumbnail(thumbnailSizePx) }
+    val fallbackArtwork = remember(metadata.title) {
+        when (Math.floorMod(metadata.title?.toString()?.hashCode() ?: 0, 3)) {
+            1 -> R.drawable.k4_cover_bluehour
+            2 -> R.drawable.k4_cover_afterglow
+            else -> R.drawable.k4_cover_spectrum
+        }
+    }
     // The PC app's capsule player: a disc cover with a progress ring and the K4 gradient play button.
     val shape = RoundedCornerShape(percent = 50)
 
@@ -555,8 +566,7 @@ private fun MiniPlayer(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(MiniPlayerHeight)
-                .clip(shape)
-                .background(lerp(palette.background2, palette.accent, 0.10f))
+                .k4GlassSurface(palette.accent, palette.isDark, 28.dp)
                 .then(modifier)
         ) {
             Row(
@@ -567,15 +577,16 @@ private fun MiniPlayer(
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
                     MiniProgressRing(progress = progress, modifier = Modifier.matchParentSize())
-                    AsyncImage(
-                        model = metadata.artworkUri?.thumbnail(Dimensions.thumbnails.song.px),
+                    val artworkModifier = Modifier.size(38.dp).clip(CircleShape).background(palette.background1)
+                    if (thumbnail == null) Image(
+                        painterResource(fallbackArtwork), null, contentScale = ContentScale.Crop, modifier = artworkModifier
+                    ) else AsyncImage(
+                        model = thumbnail,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        error = painterResource(R.drawable.musical_notes),
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(palette.background1)
+                        placeholder = painterResource(fallbackArtwork),
+                        error = painterResource(fallbackArtwork),
+                        modifier = artworkModifier
                     )
                     Box(Modifier.size(6.dp).clip(CircleShape).background(palette.background2))
                 }

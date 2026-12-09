@@ -6,6 +6,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -91,6 +94,7 @@ fun Controls(
         }
 
         PlayerSeekBar(binder = binder, mediaItem = mediaItem, progress = progress)
+        AbLoop(binder, mediaItem.mediaId)
 
         Row(
             Modifier.fillMaxWidth(),
@@ -152,6 +156,49 @@ fun Controls(
                 iconSize = 22.dp
             )
         }
+    }
+}
+
+/**
+ * A-B loop: tap once to mark the start (A), again to mark the end (B) and loop that part, a third time to clear it.
+ * It follows the song and only checks the position (every 150 ms) while a loop is running.
+ */
+@Composable
+private fun AbLoop(binder: PlayerService.Binder, songId: String) {
+    val (palette, typography) = LocalAppearance.current
+    var a by remember(songId) { mutableStateOf<Long?>(null) }
+    var b by remember(songId) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(a, b, binder) {
+        val start = a ?: return@LaunchedEffect
+        val end = b ?: return@LaunchedEffect
+        while (true) {
+            if (binder.player.currentPosition >= end) binder.player.seekTo(start)
+            kotlinx.coroutines.delay(150)
+        }
+    }
+    fun time(ms: Long) = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)
+    val label = when {
+        a == null -> "A–B loop"
+        b == null -> "A ${time(a!!)} → tap for B"
+        else -> "${time(a!!)} – ${time(b!!)} · clear"
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        BasicText(
+            text = label,
+            style = typography.xxs.semiBold.copy(color = if (a != null) palette.accent else palette.textSecondary),
+            modifier = Modifier
+                .clip(RoundedCornerShape(99.dp))
+                .background(palette.text.copy(alpha = if (a != null) 0.14f else 0.08f))
+                .clickable {
+                    val here = binder.player.currentPosition
+                    when {
+                        a == null -> a = here
+                        b == null -> if (here > a!! + 500) b = here else a = null
+                        else -> { a = null; b = null }
+                    }
+                }
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+        )
     }
 }
 

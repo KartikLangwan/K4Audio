@@ -111,7 +111,7 @@ fun LibraryScreen() {
     Column(Modifier.fillMaxSize()) {
         Text(stringResource(Res.string.library), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
         Row(Modifier.padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LibraryTab.entries.forEach { t -> FilterChip(selected = libraryTab == t, onClick = { libraryTab = t }, label = { Text(stringResource(t.title)) }) }
+            LibraryTab.entries.forEach { t -> FilterChip(shape = androidx.compose.foundation.shape.CircleShape, selected = libraryTab == t, onClick = { libraryTab = t }, label = { Text(stringResource(t.title)) }) }
         }
         when (libraryTab) {
             LibraryTab.Songs -> SongsTab(local = false)

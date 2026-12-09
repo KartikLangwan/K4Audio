@@ -1,12 +1,19 @@
 package com.k4music.desktop
 
 import com.k4music.providers.innertube.requests.warmUpWholeSong
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -19,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import coil3.compose.setSingletonImageLoaderFactory
@@ -48,6 +56,7 @@ import com.k4music.desktop.res.previous_track
 import com.k4music.desktop.ui.K4Theme
 import com.k4music.desktop.ui.LocalNavigator
 import com.k4music.desktop.ui.LocalPlayer
+import com.k4music.desktop.ui.MusicIslandWindow
 import com.k4music.desktop.ui.Navigator
 import com.k4music.desktop.ui.Screen
 import com.k4music.desktop.ui.Shell
@@ -72,6 +81,7 @@ fun main(args: Array<String>) {
             return
         }
     }
+    chooseGraphics(args)
     TitleBar.setAppId()
     com.k4music.desktop.prefs.Settings.migrateTheme()
     com.k4music.desktop.data.LocalMusic.ensureAppFolder()
@@ -280,6 +290,16 @@ fun main(args: Array<String>) {
                     event.key == Key.Escape && playerOpen.value -> { playerOpen.value = false; true }
                     event.key == Key.Escape && navigator.canGoBack -> { navigator.back(); true }
                     event.key == Key.Spacebar -> { player.togglePlay(); true }
+                    // Spicetify-style playback keys; they only fire when no text field is focused.
+                    !event.isCtrlPressed && !event.isAltPressed && event.key == Key.DirectionLeft -> { player.seek((player.position.value - 5).coerceAtLeast(0.0)); true }
+                    !event.isCtrlPressed && !event.isAltPressed && event.key == Key.DirectionRight -> { player.seek(player.position.value + 5); true }
+                    !event.isCtrlPressed && !event.isAltPressed && event.key == Key.DirectionUp -> { player.setVolume(Settings.volume + 5); true }
+                    !event.isCtrlPressed && !event.isAltPressed && event.key == Key.DirectionDown -> { player.setVolume(Settings.volume - 5); true }
+                    !event.isCtrlPressed && !event.isAltPressed && event.key == Key.M -> { player.setMuted(!Settings.muted); true }
+                    !event.isCtrlPressed && !event.isAltPressed && event.key == Key.S -> { player.setShuffle(!Settings.shuffleEnabled); true }
+                    !event.isCtrlPressed && !event.isAltPressed && event.key == Key.R -> { player.cycleRepeat(); true }
+                    !event.isCtrlPressed && !event.isAltPressed && event.key == Key.L -> { playerState.current?.let { com.k4music.desktop.data.LibraryHooks.toggleLike(it) }; true }
+                    !event.isCtrlPressed && !event.isAltPressed && event.key == Key.B -> { player.cycleAbLoop(); true }
                     event.isCtrlPressed && event.key == Key.DirectionRight -> { player.next(); true }
                     event.isCtrlPressed && event.key == Key.DirectionLeft -> { player.previous(); true }
                     else -> false
@@ -288,6 +308,25 @@ fun main(args: Array<String>) {
         ) {
             window.minimumSize = java.awt.Dimension(900, 600)
             composeWindow = window
+            // What is really drawing (the GPU, or the CPU after a fallback): shown in Settings, and eases heavy effects on the CPU.
+            androidx.compose.runtime.DisposableEffect(window) {
+                fun report() {
+                    val api = window.renderApi
+                    com.k4music.desktop.ui.Graphics.software = api == org.jetbrains.skiko.GraphicsApi.SOFTWARE_FAST || api == org.jetbrains.skiko.GraphicsApi.SOFTWARE_COMPAT
+                    com.k4music.desktop.ui.Graphics.name = when (api) {
+                        org.jetbrains.skiko.GraphicsApi.DIRECT3D -> "Direct3D (GPU)"
+                        org.jetbrains.skiko.GraphicsApi.OPENGL -> "OpenGL (GPU)"
+                        org.jetbrains.skiko.GraphicsApi.ANGLE -> "ANGLE (GPU)"
+                        org.jetbrains.skiko.GraphicsApi.VULKAN -> "Vulkan (GPU)"
+                        org.jetbrains.skiko.GraphicsApi.SOFTWARE_FAST, org.jetbrains.skiko.GraphicsApi.SOFTWARE_COMPAT -> "Software (CPU)"
+                        else -> "Starting..."
+                    }
+                    AppLog.i("Graphics", "Drawing with ${com.k4music.desktop.ui.Graphics.name}")
+                }
+                report()
+                window.onRenderApiChanged { report() }
+                onDispose { }
+            }
             val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
             androidx.compose.runtime.LaunchedEffect(focused) {
                 if (focused) com.k4music.desktop.player.Downloads.reconcile()
@@ -295,7 +334,23 @@ fun main(args: Array<String>) {
             androidx.compose.runtime.LaunchedEffect(Unit) {
                 val ms = System.currentTimeMillis() - java.lang.management.ManagementFactory.getRuntimeMXBean().startTime
                 AppLog.i("App", "Window ready ${ms}ms after launch")
+                gpuGuard().delete() // the window opened, so the GPU path works on this PC
                 com.k4music.desktop.data.Maintenance.lastRestoreError?.let { com.k4music.desktop.ui.AppDialogs.show(it) }
+                graphicsNotice?.let { com.k4music.desktop.ui.AppDialogs.show(it); graphicsNotice = null }
+            }
+            // Keeps the Windows media session (title, artist, cover, play state, timeline) in step with playback.
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                player.state.collect { s ->
+                    com.k4music.desktop.Smtc.update(s.current, s.playing, s.buffering, s.durationSeconds, player.position.value)
+                }
+            }
+            // A timeline refresh now and then, so apps that follow the position (lyrics tools) stay in sync after seeks.
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                while (true) {
+                    kotlinx.coroutines.delay(4_000)
+                    val s = player.state.value
+                    if (s.playing && s.current != null) com.k4music.desktop.Smtc.timeline(s.durationSeconds, player.position.value)
+                }
             }
             // Previous / Play-Pause / Next under the taskbar thumbnail (Windows-native controls).
             val taskbarLabels = Taskbar.Labels(
@@ -304,6 +359,17 @@ fun main(args: Array<String>) {
             )
             androidx.compose.runtime.LaunchedEffect(Unit) {
                 kotlinx.coroutines.delay(800) // the taskbar button exists once the window is shown
+                // Windows media session first (flyout, media keys, apps that read "now playing"); it then owns the media keys.
+                Smtc.attach(window) { button ->
+                    when (button) {
+                        0 -> if (!player.state.value.playing) player.togglePlay() // Play
+                        1, 2 -> if (player.state.value.playing) player.togglePlay() // Pause, Stop
+                        6 -> player.next()
+                        7 -> player.previous()
+                    }
+                }
+                // What is already playing when the session opens (the state effect above ran before it existed).
+                player.state.value.let { s -> Smtc.update(s.current, s.playing, s.buffering, s.durationSeconds, player.position.value) }
                 Taskbar.attach(window, taskbarLabels) { button ->
                     when (button) {
                         1 -> player.previous()
@@ -318,27 +384,29 @@ fun main(args: Array<String>) {
                     if (it.error != lastError) { lastError = it.error; it.error?.let { e -> com.k4music.desktop.ui.AppDialogs.show(e) } }
                 }
             }
-            // Follows the Windows setting while it changes (checked every few seconds, only in System mode).
-            var systemDark by remember { mutableStateOf(readSystemDark()) }
-            androidx.compose.runtime.LaunchedEffect(Settings.themeMode) {
-                while (Settings.themeMode == ThemeMode.System) { systemDark = readSystemDark(); kotlinx.coroutines.delay(3_000) }
-            }
-            val dark = when (Settings.themeMode) {
-                ThemeMode.Dark -> true
-                ThemeMode.Light -> false
-                ThemeMode.System -> systemDark
-            }
+            // Follows the Windows setting while it changes, only in System mode.
+            val themeDark = rememberDarkTheme()
+            // A colour scheme (Spicetify-style) decides light or dark by itself; otherwise the mode setting does.
+            val scheme = com.k4music.desktop.ui.ColorSchemes.active()
+            val dark = scheme?.dark ?: themeDark
             CompositionLocalProvider(
                 LocalNavigator provides navigator, LocalPlayer provides player,
                 com.k4music.desktop.ui.LocalWindowActive provides (visible.value && !windowState.isMinimized)
             ) {
                 val ambient = com.k4music.desktop.ui.rememberAmbientColor()
-                val activeAccent = if (Settings.syncAccentWithArtwork && playerState.current != null) {
-                    ambient
-                } else {
-                    parseHexColor(Settings.accentColorHex)
+                val activeAccent = when {
+                    Settings.syncAccentWithArtwork && playerState.current != null -> ambient
+                    scheme != null -> scheme.button
+                    else -> parseHexColor(Settings.accentColorHex)
                 }
-                K4Theme(accent = activeAccent, dark = dark) {
+                // Interface size: every dp and sp scales together.
+                val base = androidx.compose.ui.platform.LocalDensity.current
+                val scale = Settings.uiScale.coerceIn(80, 140) / 100f
+                CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density * scale, base.fontScale),
+                    com.k4music.desktop.ui.LocalPanelTint provides ambient
+                ) {
+                K4Theme(accent = activeAccent, dark = dark, scheme = scheme) {
                     // The Windows title bar follows the app theme instead of staying white.
                     val background = androidx.compose.material3.MaterialTheme.colorScheme.background
                     val onBackground = androidx.compose.material3.MaterialTheme.colorScheme.onBackground
@@ -349,10 +417,51 @@ fun main(args: Array<String>) {
                         onToggleFullscreen = ::toggleFullscreen
                     )
                 }
+                }
+            }
+        }
+
+        // The music island: its own always-on-top window at the top of the screen, outside the app window.
+        if (Settings.playerDockEnabled) {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            MusicIslandWindow(player) {
+                bringToFront()
+                playerOpen.value = true
+                scope.launch {
+                    kotlinx.coroutines.delay(150)
+                    composeWindow?.let { it.toFront(); it.requestFocus() }
+                }
             }
         }
     }
 }
+
+/** Marks a start that has not reached "window ready" yet; if it is still there next time, the GPU path crashed. */
+private fun gpuGuard() = java.io.File(AppPaths.data, "gpu-start.flag")
+
+/**
+ * Picks how the interface is drawn, before any window exists (Skiko reads the choice when the first window opens).
+ * GPU by default; the CPU when hardware acceleration is off, with --software, or after a start on the GPU that
+ * never got a window up (then the setting is switched off so the app opens, and says so).
+ */
+private fun chooseGraphics(args: Array<String>) {
+    val dev = args.any { it in setOf("--selftest", "--screenshots", "--uitest", "--dltest", "--resumetest") }
+    if (System.getProperty("skiko.renderApi") != null) return // set by whoever launched us
+    val guard = gpuGuard()
+    if (!dev && Settings.hardwareAcceleration && guard.exists()) {
+        Settings.hardwareAcceleration = false
+        Settings.flush()
+        guard.delete()
+        graphicsNotice = "Hardware acceleration was turned off because the last start on the GPU did not open a window. You can turn it back on in Settings > Appearance > Performance."
+    }
+    if ("--software" in args || !Settings.hardwareAcceleration) {
+        System.setProperty("skiko.renderApi", "SOFTWARE")
+    } else if (!dev) {
+        runCatching { guard.parentFile.mkdirs(); guard.writeText(System.currentTimeMillis().toString()) }
+    }
+}
+
+private var graphicsNotice: String? = null
 
 /** Sent by the installer to a running copy (see SingleInstance) so it closes before an update. */
 internal const val QUIT_ARG = "--quit"
@@ -360,6 +469,23 @@ internal const val QUIT_ARG = "--quit"
 /** Windows "Choose your app mode" (AppsUseLightTheme = 0 means dark). */
 private fun readSystemDark() =
     StartupManager.readDword("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme")?.let { it == 0 } ?: true
+
+/** Dark theme following the Windows setting while it changes, only in System mode. */
+@Composable
+private fun rememberDarkTheme(): Boolean {
+    var systemDark by remember { mutableStateOf(readSystemDark()) }
+    LaunchedEffect(Settings.themeMode) {
+        while (Settings.themeMode == ThemeMode.System) {
+            systemDark = readSystemDark()
+            kotlinx.coroutines.delay(3_000)
+        }
+    }
+    return when (Settings.themeMode) {
+        ThemeMode.Dark -> true
+        ThemeMode.Light -> false
+        ThemeMode.System -> systemDark
+    }
+}
 
 /** `--selftest <dir>` and `--screenshots <dir>`: run the developer checks and exit (see DevTools). */
 private fun devMode(args: Array<String>, player: PlayerController) {

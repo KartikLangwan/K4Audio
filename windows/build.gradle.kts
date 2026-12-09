@@ -9,7 +9,7 @@ plugins {
     id("org.jetbrains.compose") version "1.12.1"
 }
 
-val appVersion = "2.14.26"
+val appVersion = "2.14.27"
 group = "com.k4music"
 version = appVersion
 
@@ -128,8 +128,8 @@ val pinnedTools = mapOf(
     // yt-dlp's folder build: no self-unpacking on every call, so each lookup starts faster.
     "yt-dlp_win.zip" to "30b4c14aafab6082becff7881e41b76df46dc43ea7633479410a91e29da492bf",
     "qjs-windows-x86_64.exe" to "2aeabf0092c3262d6b2609824418f7dd7ed1f1df939f73b2b15645230cac0d77",
-    // mpv-dev-x86_64-20261013-git-9d144e57b6.7z -> libmpv-2.dll
-    "mpv/libmpv-2.dll" to "5080e00cd114f3dfc0eb87f35068fec70afc8bfd6fc29dca4b79c874a42485ee"
+    // mpv-dev-x86_64-20261101-git-48fca90e8c.7z -> libmpv-2.dll
+    "mpv/libmpv-2.dll" to "f40293dc5f4012f3f7bcc79de2b9bfb66309b87dbd33a47ee49ebff716eb8154"
 )
 
 val verifyNativeTools by tasks.registering {
@@ -158,9 +158,10 @@ compose.desktop {
         mainClass = "com.k4music.desktop.MainKt"
         jvmArgs += listOf(
             "-Dfile.encoding=UTF-8", "-Xss2m",
-            // Light on memory (measured: 470 MB -> ~265 MB working set): software drawing instead of a GPU
-            // surface, a small single-threaded collector, and capped heap, metaspace and code cache.
-            "-Dskiko.renderApi=SOFTWARE",
+            // Drawing: the GPU (Direct3D) by default, which keeps scrolling and animations smooth on any PC; the app
+            // falls back to the CPU by itself when the GPU path cannot start, and Settings -> Appearance ->
+            // Performance (or --software) turns hardware acceleration off. Light on memory otherwise: a small
+            // single-threaded collector and capped heap, metaspace and code cache.
             "-XX:+UseSerialGC", "-Xms16m", "-Xmx384m", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30",
             "-XX:ReservedCodeCacheSize=48m", "-XX:MaxMetaspaceSize=160m", "-XX:CICompilerCount=2", "-XX:-UsePerfData"
         )

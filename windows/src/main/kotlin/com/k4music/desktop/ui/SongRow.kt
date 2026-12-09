@@ -99,18 +99,21 @@ fun SongRow(
     } else true
     val unavailableLabel = org.jetbrains.compose.resources.stringResource(Res.string.local_file_unavailable)
 
+    val rowColor by androidx.compose.animation.animateColorAsState(
+        when {
+            current -> colors.primaryContainer
+            hovered -> colors.surfaceContainer
+            else -> colors.surfaceContainer.copy(alpha = 0f)
+        },
+        androidx.compose.animation.core.tween(if (microMotion()) 130 else 1), label = "rowColor"
+    )
     Box(modifier) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .background(
-                    when {
-                        current -> colors.primaryContainer
-                        hovered -> colors.surfaceContainer
-                        else -> colors.background.copy(alpha = 0f)
-                    }
-                )
+                .pressScale(interaction, 0.985f)
+                .background(rowColor)
                 .hoverable(interaction)
                 .onPointerEvent(PointerEventType.Press) { event ->
                     if (event.buttons.isSecondaryPressed) {
@@ -122,7 +125,7 @@ fun SongRow(
                     if (available == false) AppDialogs.show(unavailableLabel) else onPlay()
                 })
                 .onSizeChanged { rowHeight = with(density) { it.height.toDp() } }
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 10.dp, vertical = if (com.k4music.desktop.prefs.Settings.compactRows) 2.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -140,10 +143,10 @@ fun SongRow(
                 )
             }
             Box(contentAlignment = Alignment.Center) {
-                Artwork(track.thumbnailUrl, 44.dp, Modifier.size(44.dp), corner = 22.dp)
+                Artwork(track.thumbnailUrl, 44.dp, Modifier.size(44.dp), corner = 10.dp)
                 // Hovering a song shows it can be played straight from here.
                 if (hovered && !current) Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f)),
+                    Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f)),
                     contentAlignment = Alignment.Center
                 ) { Icon(painterResource(Res.drawable.play), null, Modifier.size(18.dp), tint = androidx.compose.ui.graphics.Color.White) }
             }

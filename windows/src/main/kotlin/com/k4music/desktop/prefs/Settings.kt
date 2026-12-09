@@ -195,6 +195,26 @@ object Settings : SettingsStore({ AppPaths.settings }) {
     // Appearance
     var themeMode by enum(ThemeMode.Dark)
     var accentColorHex by string("#F5F5F5")
+    /** Id of the chosen colour scheme (see ColorSchemes); empty = the default K4 look. */
+    var colorScheme by string("")
+    /** `color.ini` text of the schemes the user imported. */
+    var importedSchemes by string("")
+    /** "poppins" (the K4 typeface) or "system". */
+    var uiFont by string("poppins")
+    /** Interface size in percent (90..125). */
+    var uiScale by int(100)
+    /** Corner radius of the main panels in dp: 8 sharp, 22 soft, 34 round. */
+    var cornerRadius by int(22)
+    /** How strongly panels shine: 0 off, 40 soft, 70 liquid, 100 vivid. */
+    /** Draw the interface on the GPU (needs a restart to change). Off draws on the CPU. */
+    var hardwareAcceleration by boolean(true)
+    var glassStrength by int(70)
+    /** A faint tint of the playing cover in the panels. */
+    var tintPanels by boolean(true)
+    /** Press, hover and page-change animations. */
+    var microAnimations by boolean(true)
+    /** Tighter song rows. */
+    var compactRows by boolean(false)
     /** Which look the saved appearance was made for; 1 = the black-and-white theme. */
     var themeGeneration by int(0)
 
@@ -204,7 +224,7 @@ object Settings : SettingsStore({ AppPaths.settings }) {
         themeGeneration = 1
         accentColorHex = "#F5F5F5"
         syncAccentWithArtwork = false
-        backgroundStyle = BackgroundStyle.PureBlack
+        backgroundStyle = BackgroundStyle.GlowAura
     }
     /** Dynamic theme accent extracted directly from currently playing album art. */
     var syncAccentWithArtwork by boolean(false)
@@ -216,7 +236,7 @@ object Settings : SettingsStore({ AppPaths.settings }) {
     var hiddenNav by string("")
     /** Shows your playlists under the navigation buttons, like a music library. */
     var sidebarPlaylists by boolean(true)
-    var backgroundStyle by enumPref(BackgroundStyle.PureBlack) { BackgroundStyle.fromName(it) }
+    var backgroundStyle by enumPref(BackgroundStyle.GlowAura) { BackgroundStyle.fromName(it) }
     /** Backdrop blur radius (dp) for BlurredArtwork: 20, 45, 70, 95. */
     var backdropBlur by int(45)
     /** Backdrop darkness scrim percentage (35%, 50%, 65%, 80%) for contrast. */
@@ -234,6 +254,12 @@ object Settings : SettingsStore({ AppPaths.settings }) {
     /** Side panel and queue/lyrics panel widths (dp), set by dragging their edges. */
     var sidebarWidth by int(280)
     var sidePanelWidth by int(360)
+    /** Shows the music island (now-playing pill) at the top centre of the window. */
+    var playerDockEnabled by boolean(true)
+    /** The island opens when the pointer rests on it; by default only a click on the dot opens it. */
+    var islandHoverOpen by boolean(false)
+    /** Optional: the island hides itself while a full-screen app (a game, a video) is in front. */
+    var islandHideFullscreen by boolean(false)
 
     // Window
     var windowWidth by int(1280)

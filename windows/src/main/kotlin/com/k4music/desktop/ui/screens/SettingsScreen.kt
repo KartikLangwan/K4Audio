@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -67,6 +68,8 @@ import com.k4music.desktop.prefs.AudioQuality
 import com.k4music.desktop.prefs.Reverb
 import com.k4music.desktop.prefs.Settings
 import com.k4music.desktop.prefs.ThemeMode
+import com.k4music.desktop.ui.ColorSchemes
+import com.k4music.desktop.ui.ColorSchemeDef
 import com.k4music.desktop.prefs.NavPosition
 import com.k4music.desktop.prefs.BackgroundStyle
 import com.k4music.providers.github.requests.releases
@@ -78,6 +81,8 @@ import com.k4music.desktop.ui.parseHexColor
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.DrawableResource
+import androidx.compose.ui.text.style.TextOverflow
+import com.k4music.desktop.res.close
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
@@ -170,6 +175,21 @@ fun SettingsScreen() {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun LayoutSection() = Section(Res.string.desktop_layout) {
+    SwitchRow(
+        "Show music island",
+        "A small dot at the top centre of your screen, outside the app. Hover or tap it for the song, controls and lyrics; click the song to open the full player.",
+        Settings.playerDockEnabled
+    ) { Settings.playerDockEnabled = it }
+    SwitchRow(
+        "Open the island on hover",
+        "Off (default): a click on the dot opens it. Either way it folds the moment the pointer leaves, and needs a click while another app is in front.",
+        Settings.islandHoverOpen
+    ) { Settings.islandHoverOpen = it }
+    SwitchRow(
+        "Hide the island over full-screen apps",
+        "Optional: games and full-screen video are never covered by the island.",
+        Settings.islandHideFullscreen
+    ) { Settings.islandHideFullscreen = it }
     Label(stringResource(Res.string.desktop_nav_position))
     Choices(
         listOf(
@@ -182,7 +202,7 @@ private fun LayoutSection() = Section(Res.string.desktop_layout) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val hidden = Settings.hiddenNav.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         com.k4music.desktop.ui.navDestinations.filter { it.key != "Home" }.forEach { d ->
-            FilterChip(
+            FilterChip(shape = androidx.compose.foundation.shape.CircleShape, 
                 selected = d.key !in hidden,
                 onClick = { Settings.hiddenNav = (if (d.key in hidden) hidden - d.key else hidden + d.key).joinToString(",") },
                 label = { Text(stringResource(d.title)) },
@@ -321,7 +341,7 @@ private fun <T> Choices(options: List<Pair<T, String>>, selected: T, onSelect: (
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val colors = MaterialTheme.colorScheme
         options.forEach { (value, label) ->
-            FilterChip(
+            FilterChip(shape = androidx.compose.foundation.shape.CircleShape, 
                 selected = value == selected,
                 onClick = { onSelect(value) },
                 label = { Text(label) },
@@ -336,19 +356,55 @@ private fun <T> Choices(options: List<Pair<T, String>>, selected: T, onSelect: (
 
 @Composable
 private fun AppearanceSection() = Section(Res.string.appearance) {
-    SwitchRow(stringResource(Res.string.desktop_reduced_motion), stringResource(Res.string.desktop_reduced_motion_hint), Settings.reducedMotion) {
-        Settings.reducedMotion = it
-    }
-    Label(stringResource(Res.string.desktop_theme))
-    Choices(
-        listOf(
-            ThemeMode.System to stringResource(Res.string.desktop_theme_system),
-            ThemeMode.Dark to stringResource(Res.string.color_mode_dark),
-            ThemeMode.Light to stringResource(Res.string.color_mode_light)
-        ),
-        Settings.themeMode
-    ) { Settings.themeMode = it }
+    val scheme = ColorSchemes.active()
 
+    SubHeading("Colour scheme", first = true)
+    SchemeGallery()
+    if (scheme == null) {
+        Label(stringResource(Res.string.desktop_theme))
+        Choices(
+            listOf(
+                ThemeMode.System to stringResource(Res.string.desktop_theme_system),
+                ThemeMode.Dark to stringResource(Res.string.color_mode_dark),
+                ThemeMode.Light to stringResource(Res.string.color_mode_light)
+            ),
+            Settings.themeMode
+        ) { Settings.themeMode = it }
+
+        Label(stringResource(Res.string.desktop_accent))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            accents.forEach { hex ->
+                val selected = Settings.accentColorHex.equals(hex, ignoreCase = true)
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape).background(parseHexColor(hex))
+                        .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onBackground, CircleShape) else Modifier)
+                        .clickable { Settings.accentColorHex = hex }
+                )
+            }
+        }
+        AccentHexField()
+    } else {
+        Text(
+            "Light or dark, and the accent, come from this scheme. Choose K4 default to set them yourself.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+    SwitchRow(
+        "Sync accent with artwork",
+        "Take the accent colour from the cover of the song that is playing",
+        Settings.syncAccentWithArtwork
+    ) { Settings.syncAccentWithArtwork = it }
+
+    SubHeading("Interface")
+    Label("Typeface")
+    Choices(listOf("poppins" to "K4 (Poppins)", "system" to "System"), Settings.uiFont) { Settings.uiFont = it }
+    Label("Size", "${Settings.uiScale}%")
+    Choices(listOf(90 to "Compact", 100 to "Default", 110 to "Large", 125 to "Extra large"), Settings.uiScale) { Settings.uiScale = it }
+    Label("Corners")
+    Choices(listOf(8 to "Sharp", 22 to "Soft", 34 to "Round"), Settings.cornerRadius) { Settings.cornerRadius = it }
+    SwitchRow("Compact song rows", "Tighter rows in lists, so more songs fit on screen", Settings.compactRows) { Settings.compactRows = it }
+
+    SubHeading("Background")
     Label(stringResource(Res.string.desktop_background))
     Choices(
         listOf(
@@ -417,6 +473,15 @@ private fun AppearanceSection() = Section(Res.string.appearance) {
         ) { Settings.backdropDim = it }
     }
 
+
+    SubHeading("Panels")
+    Label("Glass shine")
+    Choices(listOf(0 to "Off", 40 to "Soft", 70 to "Liquid", 100 to "Vivid"), Settings.glassStrength) { Settings.glassStrength = it }
+    SwitchRow(
+        "Tint panels with the cover",
+        "A faint wash of the playing song's colour in the panels",
+        Settings.tintPanels
+    ) { Settings.tintPanels = it }
     Label(stringResource(Res.string.desktop_panel_transparency), "${Settings.panelOpacity}%")
     SettingsSlider(
         value = (Settings.panelOpacity - 15) / 85f,
@@ -451,29 +516,134 @@ private fun AppearanceSection() = Section(Res.string.appearance) {
         Settings.oledBlack
     ) { Settings.oledBlack = it }
 
-    Label(stringResource(Res.string.desktop_accent))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        accents.forEach { hex ->
-            val selected = Settings.accentColorHex.equals(hex, ignoreCase = true)
-            Box(
-                Modifier.size(34.dp).clip(CircleShape).background(parseHexColor(hex))
-                    .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onBackground, CircleShape) else Modifier)
-                    .clickable { Settings.accentColorHex = hex }
-            )
+    SubHeading("Performance")
+    SwitchRow(
+        "Hardware acceleration",
+        "Draw the interface on the GPU for smoother scrolling and animations. Turn it off if you see glitches or a blank window. Applies after a restart.",
+        Settings.hardwareAcceleration
+    ) { Settings.hardwareAcceleration = it }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            "Drawing with: " + com.k4music.desktop.ui.Graphics.name,
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f)
+        )
+        if (Settings.hardwareAcceleration == com.k4music.desktop.ui.Graphics.software) {
+            OutlinedButton(onClick = { com.k4music.desktop.data.Maintenance.onRestart?.invoke() }) { Text("Restart to apply") }
         }
     }
 
+    SubHeading("Motion")
     SwitchRow(
-        "Sync Accent with Artwork",
-        "Dynamically adjust theme accent color to match currently playing song album artwork",
-        Settings.syncAccentWithArtwork
-    ) { Settings.syncAccentWithArtwork = it }
-
+        "Small animations",
+        "Presses, hovers and page changes move a little. Turn off to keep the interface perfectly still.",
+        Settings.microAnimations
+    ) { Settings.microAnimations = it }
+    SwitchRow(stringResource(Res.string.desktop_reduced_motion), stringResource(Res.string.desktop_reduced_motion_hint), Settings.reducedMotion) {
+        Settings.reducedMotion = it
+    }
     SwitchRow(
-        "Kinetic Lyrics",
-        "Enable active line scaling, smooth spring scrolling, and vocal highlight glow in lyrics panel",
+        "Kinetic lyrics",
+        "Scale the sung line and scroll lyrics with a springy motion",
         Settings.kineticLyrics
     ) { Settings.kineticLyrics = it }
+}
+
+/** Any accent colour by hex code; applies as soon as the code is complete. */
+@Composable
+private fun AccentHexField() {
+    val pattern = remember { Regex("#?[0-9a-fA-F]{6}") }
+    var text by remember(Settings.accentColorHex) { mutableStateOf(Settings.accentColorHex) }
+    androidx.compose.material3.OutlinedTextField(
+        value = text,
+        onValueChange = {
+            text = it
+            if (pattern.matches(it.trim())) Settings.accentColorHex = "#" + it.trim().removePrefix("#").uppercase()
+        },
+        singleLine = true, isError = !pattern.matches(text.trim()),
+        label = { Text("Custom accent (#RRGGBB)") },
+        modifier = Modifier.width(260.dp)
+    )
+}
+
+/** A quiet group title with a hairline above it, so a long settings page reads in blocks. */
+@Composable
+private fun SubHeading(text: String, first: Boolean = false) {
+    Column(Modifier.fillMaxWidth().padding(top = if (first) 0.dp else 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (!first) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/** Colour schemes as small previews; "K4 default" is the original black-and-white look. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun SchemeGallery() {
+    val schemes = ColorSchemes.all()
+    val imported = ColorSchemes.imported().map { it.id }.toSet()
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SchemeTile("K4 default", null, Settings.colorScheme.isBlank(), false, {}) { Settings.colorScheme = "" }
+        schemes.forEach { s ->
+            SchemeTile(s.displayName, s, Settings.colorScheme == s.id, s.id in imported, { ColorSchemes.remove(s.id) }) { Settings.colorScheme = s.id }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton(onClick = { pickColorIni() }) { Text("Import color.ini") }
+        Text(
+            "Any Spicetify theme's color.ini works here.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun SchemeTile(name: String, scheme: ColorSchemeDef?, selected: Boolean, removable: Boolean, onRemove: () -> Unit, onClick: () -> Unit) {
+    val ui = MaterialTheme.colorScheme
+    val main = scheme?.main ?: Color(0xFF050505)
+    val side = scheme?.sidebar ?: Color(0xFF0E0E0E)
+    val text = scheme?.text ?: Color(0xFFF5F5F5)
+    val sub = scheme?.subtext ?: Color(0xFF9A9A9A)
+    val button = scheme?.button ?: Color(0xFFF5F5F5)
+    val card = scheme?.card ?: Color(0xFF262626)
+    Column(
+        Modifier.width(124.dp).clip(RoundedCornerShape(16.dp)).clickable(role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(14.dp)).background(main)
+                .border(if (selected) 2.dp else 1.dp, if (selected) ui.primary else ui.outlineVariant, RoundedCornerShape(14.dp))
+        ) {
+            Box(Modifier.fillMaxHeight().width(30.dp).background(side))
+            Column(Modifier.padding(start = 42.dp, top = 14.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Box(Modifier.fillMaxWidth(0.85f).height(6.dp).clip(CircleShape).background(text))
+                Box(Modifier.fillMaxWidth(0.55f).height(5.dp).clip(CircleShape).background(sub))
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(Modifier.size(width = 30.dp, height = 13.dp).clip(CircleShape).background(button))
+                    Box(Modifier.size(width = 20.dp, height = 13.dp).clip(CircleShape).background(card))
+                }
+            }
+            if (removable) Box(
+                Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Remove $name", onClick = onRemove),
+                contentAlignment = Alignment.Center
+            ) { Icon(painterResource(Res.drawable.close), "Remove $name", Modifier.size(11.dp), tint = Color.White) }
+        }
+        Text(
+            name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) ui.onSurface else ui.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)
+        )
+    }
+}
+
+/** Reads a Spicetify `color.ini` and adds its colour schemes. */
+private fun pickColorIni() = javax.swing.SwingUtilities.invokeLater {
+    val chooser = javax.swing.JFileChooser().apply {
+        fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Spicetify colour schemes (color.ini)", "ini")
+    }
+    if (chooser.showOpenDialog(null) != javax.swing.JFileChooser.APPROVE_OPTION) return@invokeLater
+    val ids = runCatching { ColorSchemes.import(chooser.selectedFile.readText()) }.getOrDefault(emptyList())
+    if (ids.isEmpty()) AppDialogs.show("No colours were found in that file. Choose a Spicetify color.ini.")
+    else Settings.colorScheme = ids.first()
 }
 
 @Composable

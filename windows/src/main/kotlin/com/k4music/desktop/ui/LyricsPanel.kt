@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -74,7 +75,15 @@ fun LyricsPanel(modifier: Modifier = Modifier) {
 
     Column(modifier.fillMaxSize().padding(12.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.lyrics), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
+            Text(
+                stringResource(Res.string.lyrics),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.weight(1f)
+            )
             if (track != null) {
                 ToggleIcon(Res.drawable.sync, stringResource(Res.string.refetch_lyrics), false) {
                     scope.launch {
@@ -93,19 +102,21 @@ fun LyricsPanel(modifier: Modifier = Modifier) {
                     }
                 }
             }
-            FilterChip(
+            FilterChip(shape = androidx.compose.foundation.shape.CircleShape, 
                 selected = synced,
                 onClick = { synced = !synced; Settings.isShowingSynchronizedLyrics = synced },
-                label = { Text(stringResource(Res.string.desktop_synced), maxLines = 1) }
+                label = { Text(stringResource(Res.string.desktop_synced), maxLines = 1) },
+                colors = FilterChipDefaults.filterChipColors()
             )
         }
         val result = lyrics
         when {
-            result == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            result == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = MaterialTheme.colorScheme.primary) }
             synced && result.synced.isNotBlank() -> SyncedLyrics(result.synced)
             result.fixed.isNotBlank() || result.synced.isNotBlank() -> Text(
                 result.fixed.ifBlank { LrcParser.parse(result.synced)?.toLrcFile()?.lines?.values?.joinToString("\n").orEmpty() },
                 style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.verticalScroll(rememberScrollState()).padding(8.dp)
             )
             else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
@@ -76,6 +77,77 @@ private suspend fun artworkColor(url: String): Color? = colorCache[url] ?: withC
     java.awt.Color.RGBtoHSB((r / weight).toInt(), (g / weight).toInt(), (b / weight).toInt(), hsb)
     val tuned = java.awt.Color.HSBtoRGB(hsb[0], hsb[1].coerceIn(0.35f, 0.8f), hsb[2].coerceIn(0.38f, 0.62f))
     Color(tuned or (0xFF shl 24)).also { colorCache[url] = it }
+}
+
+private val softCache = com.k4music.desktop.BoundedCache<String, androidx.compose.ui.graphics.ImageBitmap>(12)
+
+/** Box blur of ARGB pixels (edges clamped), horizontal then vertical; tiny images only. */
+private fun boxBlur(src: IntArray, w: Int, h: Int, r: Int): IntArray {
+    fun pass(input: IntArray, horizontal: Boolean): IntArray {
+        val out = IntArray(input.size)
+        val len = if (horizontal) w else h
+        val lines = if (horizontal) h else w
+        val n = 2 * r + 1
+        for (line in 0 until lines) for (i in 0 until len) {
+            var red = 0; var green = 0; var blue = 0
+            for (k in -r..r) {
+                val j = (i + k).coerceIn(0, len - 1)
+                val c = if (horizontal) input[line * w + j] else input[j * w + line]
+                red += (c shr 16) and 255; green += (c shr 8) and 255; blue += c and 255
+            }
+            val o = (0xFF shl 24) or ((red / n) shl 16) or ((green / n) shl 8) or (blue / n)
+            if (horizontal) out[line * w + i] = o else out[i * w + line] = o
+        }
+        return out
+    }
+    return pass(pass(src, true), false)
+}
+
+/**
+ * A very soft version of a cover, made once per song: a 48-pixel copy, blurred in code. Drawn enlarged it
+ * looks like a heavy blur, but costs one cheap image draw per frame instead of a screen-sized blur filter
+ * (the app draws in software mode, where blur filters are slow and memory hungry).
+ */
+private suspend fun softCover(url: String): androidx.compose.ui.graphics.ImageBitmap? = softCache[url] ?: withContext(Dispatchers.IO) {
+    val context = PlatformContext.INSTANCE
+    val result = SingletonImageLoader.get(context).execute(ImageRequest.Builder(context).data(url).size(48).build())
+    val bitmap = (result as? SuccessResult)?.image?.toBitmap() ?: return@withContext null
+    val w = bitmap.width; val h = bitmap.height
+    var pixels = IntArray(w * h) { bitmap.getColor(it % w, it / w) }
+    repeat(3) { pixels = boxBlur(pixels, w, h, 3) }
+    val image = java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+    image.setRGB(0, 0, w, h, pixels, 0, w)
+    image.toComposeImageBitmap().also { softCache[url] = it }
+}
+
+/** The soft cover for [url] (null while it is being made, or when there is none). */
+@Composable
+fun rememberSoftCover(url: String?): androidx.compose.ui.graphics.ImageBitmap? =
+    androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, url) {
+        value = url?.let { runCatching { softCover(it) }.getOrNull() }
+    }.value
+
+/** Soft, enlarged cover that fills its box. */
+@Composable
+fun SoftCover(url: String?, modifier: Modifier = Modifier) {
+    val soft = rememberSoftCover(url) ?: return
+    androidx.compose.foundation.Image(
+        soft, null, modifier, contentScale = ContentScale.Crop,
+        filterQuality = androidx.compose.ui.graphics.FilterQuality.High
+    )
+}
+
+/** Artwork-derived color for the desktop dock/player, independent of the page backdrop setting. */
+@Composable
+fun rememberArtworkColor(url: String?): Color {
+    val fallback = MaterialTheme.colorScheme.primary
+    // Not keyed by the url: the old colour stays until the new one is ready, so songs fade into each other
+    // instead of flashing through the accent colour.
+    var target by remember { mutableStateOf(fallback) }
+    LaunchedEffect(url, fallback) {
+        target = url?.let { runCatching { artworkColor(it) }.getOrNull() } ?: fallback
+    }
+    return animateColorAsState(target, tween(500), label = "playerArtworkColor").value
 }
 
 /** The colour of what is playing (accent when nothing plays or the style says so), animated between songs. */
@@ -303,8 +375,8 @@ private fun BoxScope.RenderScenicBackdrop(
 
 @Composable
 private fun BoxScope.RenderAura(ambient: Color, dark: Boolean, colors: androidx.compose.material3.ColorScheme) {
-    val strong = if (dark) 0.42f else 0.26f
-    val soft = if (dark) 0.22f else 0.14f
+    val strong = if (dark) 0.28f else 0.20f
+    val soft = if (dark) 0.12f else 0.09f
     val ribbon = lerp(colors.primary, Color.White, 0.35f)
     Box(
         Modifier.matchParentSize().drawBehind {

@@ -36,8 +36,16 @@ object LibraryHooks {
         .map { songs -> songs.mapTo(HashSet()) { it.id } }
         .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptySet())
 
+    /** Last click per song (value, time) until the favorites flow catches up, so fast double clicks apply in order. */
+    private val pendingLikes = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, Long>>()
+
     fun toggleLike(track: Track) {
-        val like = track.id !in liked.value
+        // The database flow lags a click, so a click within 2 s inverts the last intended value; after that
+        // the flow is the truth again (it may have changed elsewhere, or a write may have failed).
+        val now = System.currentTimeMillis()
+        val recent = pendingLikes[track.id]?.takeIf { now - it.second < 2_000 }?.first
+        val like = !(recent ?: (track.id in liked.value))
+        pendingLikes[track.id] = like to now
         writes.launch { safely { Db.library.toggleLike(track, like) } }
     }
 

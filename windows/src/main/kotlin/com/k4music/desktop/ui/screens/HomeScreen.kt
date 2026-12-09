@@ -57,6 +57,9 @@ import com.k4music.desktop.ui.ErrorState
 import com.k4music.desktop.ui.LocalNavigator
 import com.k4music.desktop.ui.LocalPlayer
 import com.k4music.desktop.ui.MediaCard
+import com.k4music.desktop.ui.glassSheen
+import com.k4music.desktop.ui.panelBorder
+import com.k4music.desktop.ui.panelColor
 import com.k4music.desktop.ui.Screen
 import com.k4music.desktop.ui.SectionHeader
 import com.k4music.desktop.ui.Shelf
@@ -227,9 +230,10 @@ private fun QuickAccess(onOpen: (Screen) -> Unit) {
 @Composable
 private fun QuickTile(title: StringResource, icon: DrawableResource, modifier: Modifier, onClick: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier.height(64.dp).clickable(onClick = onClick)
+        shape = RoundedCornerShape(18.dp),
+        color = panelColor(),
+        border = panelBorder(),
+        modifier = modifier.height(68.dp).glassSheen(RoundedCornerShape(18.dp)).clickable(onClick = onClick)
     ) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(painterResource(icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)

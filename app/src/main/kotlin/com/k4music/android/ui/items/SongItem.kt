@@ -56,6 +56,12 @@ import com.k4music.core.ui.utils.songBundle
 import com.k4music.providers.innertube.Innertube
 import coil3.compose.AsyncImage
 
+private val LocalSongArtwork = intArrayOf(
+    R.drawable.k4_cover_spectrum,
+    R.drawable.k4_cover_bluehour,
+    R.drawable.k4_cover_afterglow
+)
+
 @Composable
 fun SongItem(
     song: Innertube.SongItem,
@@ -157,6 +163,7 @@ private fun SongItem(
     hideExplicit: Boolean = AppearancePreferences.hideExplicit
 ) {
     val [colorPalette, typography, _, thumbnailShape] = LocalAppearance.current
+    val fallbackArtwork = LocalSongArtwork[Math.floorMod(title?.hashCode() ?: 0, LocalSongArtwork.size)]
 
     SongItem(
         title = title,
@@ -171,9 +178,12 @@ private fun SongItem(
                     .background(colorPalette.background1)
                     .fillMaxSize()
             ) {
-                AsyncImage(
+                if (thumbnailUrl == null) {
+                    Image(painterResource(fallbackArtwork), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                } else AsyncImage(
                     model = thumbnailUrl,
-                    error = painterResource(id = R.drawable.musical_notes),
+                    placeholder = painterResource(fallbackArtwork),
+                    error = painterResource(fallbackArtwork),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

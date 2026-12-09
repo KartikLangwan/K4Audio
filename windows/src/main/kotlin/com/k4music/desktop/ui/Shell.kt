@@ -2,10 +2,19 @@ package com.k4music.desktop.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -49,12 +58,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -145,7 +157,7 @@ private fun Resizer(onDrag: (Float) -> Unit, onDragEnd: () -> Unit) {
         )
     }
 }
-private val PanelShape = RoundedCornerShape(22.dp)
+internal fun panelShape() = RoundedCornerShape(Settings.cornerRadius.coerceIn(4, 40).dp)
 
 /** Panels are glass: the window's backdrop shows through evenly with customizable transparency. */
 @Composable
@@ -153,10 +165,13 @@ fun panelColor(): Color {
     if (Settings.oledBlack) return Color.Black
     val colors = MaterialTheme.colorScheme
     val alpha = Settings.panelOpacity.coerceIn(15, 100) / 100f
+    val tint = LocalPanelTint.current
+    // A faint wash of the playing cover's colour makes the panels feel part of the song.
+    val base = if (Settings.tintPanels && tint != Color.Unspecified) androidx.compose.ui.graphics.lerp(colors.surface, tint, 0.09f) else colors.surface
     return if (Settings.glassmorphism) {
-        colors.surface.copy(alpha = alpha)
+        base.copy(alpha = alpha)
     } else {
-        colors.surface
+        base
     }
 }
 
@@ -164,6 +179,7 @@ fun panelColor(): Color {
 @Composable
 fun panelBorder(): BorderStroke? {
     if (!Settings.glassmorphism || Settings.oledBlack) return null
+    glassRim()?.let { return it }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     return BorderStroke(1.dp, if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f))
 }
@@ -184,12 +200,19 @@ fun Shell(
     val colors = MaterialTheme.colorScheme
     val ambient = rememberAmbientColor()
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(colors.background)) {
+        // Once the full player has covered the window, the page beneath is not drawn any more (it stays
+        // composed, so scroll positions and state survive); this saves a full-window redraw on every tick.
+        var pageHidden by remember { mutableStateOf(false) }
+        LaunchedEffect(playerOpen.value) {
+            if (playerOpen.value) { delay(450); pageHidden = true } else pageHidden = false
+        }
+        val hideWhenCovered = if (pageHidden) Modifier.alpha(0f) else Modifier
         // One backdrop behind everything; the panels are see-through, so the whole window shares it.
-        WindowBackdrop(ambient)
+        Box(Modifier.matchParentSize().then(hideWhenCovered)) { WindowBackdrop(ambient) }
         // Narrow windows (or a queue/lyrics panel on a medium one) get the icon-only side panel,
         // so the page itself never gets squeezed.
         val narrow = maxWidth < 1100.dp || (panel.value != null && maxWidth < 1440.dp)
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().then(hideWhenCovered)) {
             TopBar(navigator, searchFocus, fullscreen, onToggleFullscreen)
             Row(Modifier.weight(1f).padding(horizontal = Gap)) {
                 if (Settings.navPosition == NavPosition.Side || Settings.sidebarPlaylists) {
@@ -218,7 +241,7 @@ fun Shell(
                         onDrag = { delta -> width = (width - delta).coerceIn(minW, maxW) },
                         onDragEnd = { Settings.sidePanelWidth = width.toInt() }
                     )
-                    Surface(shape = PanelShape, color = panelColor(), border = panelBorder(), modifier = Modifier.width(width.coerceAtLeast(minW).dp).fillMaxHeight()) {
+                    GlassPanel(modifier = Modifier.width(width.coerceAtLeast(minW).dp).fillMaxHeight()) {
                         when (which) {
                             SidePanel.Queue -> QueuePanel()
                             SidePanel.Lyrics -> LyricsPanel()
@@ -230,8 +253,14 @@ fun Shell(
             if (Settings.navPosition == NavPosition.Bottom) BottomNav(navigator)
             NowPlayingBar(panel.value, { panel.value = it }, onOpenPlayer = { playerOpen.value = true }, ambient = ambient)
         }
-        AnimatedVisibility(playerOpen.value, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-            NowPlaying(panel.value, { panel.value = it }) { playerOpen.value = false }
+        // The player grows out of the top centre, where the music island (its own window) sits.
+        AnimatedVisibility(
+            visible = playerOpen.value,
+            modifier = Modifier.fillMaxSize().zIndex(3f),
+            enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.3f, transformOrigin = TransformOrigin(0.5f, 0f), animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)),
+            exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.3f, transformOrigin = TransformOrigin(0.5f, 0f), animationSpec = tween(200))
+        ) {
+            NowPlaying(panel.value) { playerOpen.value = false }
         }
         DialogHost()
     }
@@ -240,10 +269,18 @@ fun Shell(
 /** The page itself: a see-through rounded panel over the window's backdrop. */
 @Composable
 private fun ContentPanel(navigator: Navigator, ambient: Color, modifier: Modifier) {
-    Surface(shape = PanelShape, color = panelColor(), border = panelBorder(), modifier = modifier.fillMaxHeight()) {
+    GlassPanel(modifier = modifier.fillMaxHeight()) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 20.dp)) {
-                ScreenContent(navigator.current)
+                // Pages fade into each other; a search that only changes its words updates in place.
+                androidx.compose.animation.AnimatedContent(
+                    targetState = navigator.current,
+                    contentKey = { it::class },
+                    transitionSpec = {
+                        if (microMotion() && !Graphics.software) fadeIn(tween(190)) togetherWith fadeOut(tween(120)) else fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+                    },
+                    label = "page"
+                ) { screen -> ScreenContent(screen) }
             }
         }
     }
@@ -268,8 +305,13 @@ private fun TopBar(navigator: Navigator, searchFocus: FocusRequester, fullscreen
             Tip(stringResource(Res.string.home)) {
                 IconButton(
                     onClick = { navigator.root(Screen.Home) },
-                    colors = IconButtonDefaults.iconButtonColors(containerColor = colors.surfaceContainer),
-                    modifier = Modifier.size(48.dp)
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = if (Settings.glassmorphism) panelColor() else colors.surfaceContainer
+                    ),
+                    modifier = Modifier.size(48.dp).then(
+                        if (Settings.glassmorphism) Modifier.border(1.dp, colors.onSurface.copy(alpha = 0.09f), CircleShape)
+                        else Modifier
+                    )
                 ) {
                     Icon(painterResource(Res.drawable.home), null, Modifier.size(22.dp), tint = if (home) colors.onSurface else colors.onSurfaceVariant)
                 }
@@ -294,14 +336,23 @@ private fun TopBar(navigator: Navigator, searchFocus: FocusRequester, fullscreen
 private fun RoundIcon(icon: DrawableResource, label: String, enabled: Boolean, selected: Boolean = false, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Tip(label) {
+        val press = remember { MutableInteractionSource() }
         IconButton(
             onClick = onClick,
             enabled = enabled,
+            interactionSource = press,
             colors = IconButtonDefaults.iconButtonColors(
-                containerColor = if (selected) colors.primaryContainer else colors.surfaceContainer,
+                containerColor = when {
+                    selected -> colors.primaryContainer
+                    Settings.glassmorphism -> panelColor()
+                    else -> colors.surfaceContainer
+                },
                 disabledContainerColor = colors.surfaceContainer.copy(alpha = 0.5f)
             ),
-            modifier = Modifier.size(36.dp)
+            modifier = Modifier.size(36.dp).pressScale(press, 0.9f).then(
+                if (Settings.glassmorphism) Modifier.border(1.dp, colors.onSurface.copy(alpha = 0.09f), CircleShape)
+                else Modifier
+            )
         ) { Icon(painterResource(icon), label, Modifier.size(18.dp), tint = if (selected) colors.primary else colors.onSurface.copy(alpha = if (enabled) 1f else 0.35f)) }
     }
 }
@@ -319,21 +370,29 @@ private fun SearchField(navigator: Navigator, focus: FocusRequester, modifier: M
     var focused by remember { mutableStateOf(false) }
     // Leaving search (or picking a history entry) updates the field.
     LaunchedEffect(currentQuery, navigator.current is Screen.Search) {
-        if (!focused || navigator.current !is Screen.Search) text = currentQuery
+        // Leaving search, or opening another query (history, link, back/forward), updates the field.
+        text = currentQuery
         // Opening an empty Search (sidebar, back) puts the cursor in the box, so typing searches.
         if (navigator.current is Screen.Search && currentQuery.isEmpty() && !focused) runCatching { focus.requestFocus() }
     }
     LaunchedEffect(text) {
         if (!focused || text.trim() == currentQuery || text.isBlank() || text.startsWith("http")) return@LaunchedEffect
+        // Any navigation during the pause wins over the pending search.
+        val origin = navigator.current
         delay(450)
+        if (!focused || navigator.current !== origin) return@LaunchedEffect
         val screen = Screen.Search(text.trim())
-        if (navigator.current is Screen.Search) navigator.replace(screen) else navigator.go(screen)
+        if (origin is Screen.Search) navigator.replace(screen) else navigator.go(screen)
     }
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     Row(
         modifier.height(48.dp).clip(CircleShape)
-            .background(if (focused || hovered) colors.surfaceContainerHigh else colors.surfaceContainer)
+            .background(
+                if (Settings.glassmorphism) panelColor()
+                else if (focused || hovered) colors.surfaceContainerHigh else colors.surfaceContainer
+            )
+            .border(1.dp, if (Settings.glassmorphism) colors.onSurface.copy(alpha = 0.10f) else Color.Transparent, CircleShape)
             .hoverable(interaction)
             .clickable { runCatching { focus.requestFocus() } }
             .padding(horizontal = 16.dp),
@@ -397,7 +456,7 @@ private fun SidePanelColumn(navigator: Navigator, collapsed: Boolean, width: Dp)
         Modifier.width(width).fillMaxHeight(),
         verticalArrangement = Arrangement.spacedBy(Gap)
     ) {
-        if (Settings.navPosition == NavPosition.Side) Surface(shape = PanelShape, color = panelColor(), border = panelBorder(), modifier = Modifier.fillMaxWidth()) {
+        if (Settings.navPosition == NavPosition.Side) GlassPanel(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 // The K4 logo and name lead the navigation (the brand sits where other players put nothing).
                 Row(
@@ -436,7 +495,7 @@ private fun LibraryCard(navigator: Navigator, collapsed: Boolean, modifier: Modi
     val playlists by remember { Db.library.playlistPreviews(PlaylistSortBy.DateAdded, SortOrder.Descending) }
         .collectAsState(initial = emptyList<PlaylistPreview>())
     val current = navigator.current
-    Surface(shape = PanelShape, color = panelColor(), border = panelBorder(), modifier = modifier.fillMaxWidth()) {
+    GlassPanel(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(8.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = if (collapsed) 0.dp else 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!collapsed) Text(
@@ -498,27 +557,26 @@ private fun SideItem(
     val pill = selected && strong
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val rowColor by androidx.compose.animation.animateColorAsState(
+        when {
+            selected -> colors.primaryContainer
+            hovered -> colors.surfaceContainer
+            else -> colors.surfaceContainer.copy(alpha = 0f)
+        },
+        tween(if (microMotion()) 140 else 1), label = "sideItem"
+    )
     Tip(title, enabled = collapsed) {
         Row(
-            Modifier.fillMaxWidth().clip(if (strong) CircleShape else RoundedCornerShape(14.dp))
-                .then(
-                    if (pill) Modifier.background(brandBrush())
-                    else Modifier.background(
-                        when {
-                            selected -> colors.primaryContainer
-                            hovered -> colors.surfaceContainer
-                            else -> Color.Transparent
-                        }
-                    )
-                )
+            Modifier.fillMaxWidth().pressScale(interaction, 0.97f).clip(if (strong) CircleShape else RoundedCornerShape(14.dp))
+                .then(if (pill) Modifier.background(brandBrush()) else Modifier.background(rowColor))
                 .hoverable(interaction)
-                .clickable(onClick = onClick)
+                .clickable(interactionSource = interaction, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick)
                 .padding(horizontal = if (collapsed) 0.dp else 10.dp, vertical = if (artwork != null || tile) 6.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.spacedBy(14.dp)
         ) {
             when {
-                artwork != null -> Artwork(artwork.ifBlank { null }, 44.dp, Modifier.size(44.dp), corner = 22.dp)
+                artwork != null -> Artwork(artwork.ifBlank { null }, 44.dp, Modifier.size(44.dp), corner = 10.dp)
                 tile && icon != null -> Box(
                     Modifier.size(44.dp).clip(CircleShape).background(colors.primary.copy(alpha = 0.18f)),
                     contentAlignment = Alignment.Center
@@ -547,7 +605,7 @@ private fun SideItem(
 private fun BottomNav(navigator: Navigator) {
     val colors = MaterialTheme.colorScheme
     val current = navigator.section()
-    Surface(shape = PanelShape, color = panelColor(), modifier = Modifier.fillMaxWidth().padding(start = Gap, end = Gap, top = Gap)) {
+    GlassPanel(modifier = Modifier.fillMaxWidth().padding(start = Gap, end = Gap, top = Gap)) {
         Row(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
             visibleDestinations().forEach { d ->
                 val selected = sameRoot(current, d.screen)

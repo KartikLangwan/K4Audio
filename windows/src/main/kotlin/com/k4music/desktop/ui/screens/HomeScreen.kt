@@ -141,7 +141,7 @@ fun HomeScreen() {
             SectionHeader(stringResource(Res.string.recently_played))
             Shelf {
                 items(tracks, key = { it.id }) { track ->
-                    MediaCard(track.title, track.artists, track.thumbnailUrl, Modifier.width(164.dp), disc = true) {
+                    MediaCard(track.title, track.artists, track.thumbnailUrl, Modifier.width(164.dp), disc = true, actions = { actions(track) }) {
                         player.playRadio(track)
                     }
                 }

@@ -79,11 +79,11 @@ fun Modifier.reorderItem(state: ReorderState, index: Int): Modifier {
 
 /** The grip a row is dragged by (six dots; move cursor on hover). */
 @Composable
-fun ReorderHandle(state: ReorderState, index: Int, count: Int) {
+fun ReorderHandle(state: ReorderState, index: Int, count: Int, tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Icon(
         painterResource(Res.drawable.reorder),
         stringResource(Res.string.desktop_drag_reorder),
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        tint = tint,
         modifier = Modifier.size(20.dp)
             .pointerHoverIcon(PointerIcon(java.awt.Cursor(java.awt.Cursor.MOVE_CURSOR)))
             .pointerInput(index, count) {

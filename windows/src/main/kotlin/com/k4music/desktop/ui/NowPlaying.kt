@@ -97,6 +97,12 @@ import com.k4music.desktop.res.text
 import com.k4music.desktop.res.up_next
 import com.k4music.desktop.res.volume_up
 import kotlinx.coroutines.delay
+import com.k4music.desktop.res.arrow_up
+import com.k4music.desktop.res.chevron_down
+import com.k4music.desktop.res.desktop_move_down
+import com.k4music.desktop.res.desktop_move_up
+import com.k4music.desktop.res.remove_circle_outline
+import com.k4music.desktop.res.remove_from_queue
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -466,6 +472,7 @@ private fun RecentlyPlayed() {
     val player = LocalPlayer.current
     val playback by player.state.collectAsState()
     val history by Db.library.history(40).collectAsState(initial = emptyList())
+    val baseActions = songActions()
     if (history.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("Your recent listening will show here.", color = White.copy(alpha = 0.66f), textAlign = TextAlign.Center)
@@ -476,6 +483,7 @@ private fun RecentlyPlayed() {
         itemsIndexed(history, key = { _, song -> song.id }) { index, song ->
             val track: Track = remember(song) { song.toTrack() }
             val current = playback.current?.id == track.id
+            MenuHost({ baseActions(track) }, Modifier.fillMaxWidth(), tint = White.copy(alpha = 0.78f)) { more ->
             Column(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
@@ -488,9 +496,10 @@ private fun RecentlyPlayed() {
                         Text(track.title, color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                         Text(track.artists.orEmpty(), color = White.copy(alpha = 0.62f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                     }
-                    Spacer(Modifier.width(54.dp))
+                    Box(Modifier.width(54.dp), contentAlignment = Alignment.Center) { more() }
                 }
                 if (index < history.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(White.copy(alpha = 0.08f)))
+            }
             }
         }
     }
@@ -502,6 +511,11 @@ private fun UpNextList() {
     val player = LocalPlayer.current
     val playback by player.state.collectAsState()
     val queue = playback.queue
+    val baseActions = songActions()
+    val removeLabel = stringResource(Res.string.remove_from_queue)
+    val upLabel = stringResource(Res.string.desktop_move_up)
+    val downLabel = stringResource(Res.string.desktop_move_down)
+    val reorder = rememberReorderState { from, to -> player.move(from, to) }
     if (queue.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("Nothing is queued.", color = White.copy(alpha = 0.66f), textAlign = TextAlign.Center)
@@ -515,28 +529,34 @@ private fun UpNextList() {
             val current = index == playback.index
             val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             val hovered by hover.collectIsHoveredAsState()
+            val queueActions = {
+                buildList {
+                    if (index != player.state.value.index) add(MenuAction(removeLabel, Res.drawable.remove_circle_outline) { player.removeAt(index) })
+                    if (index > 0) add(MenuAction(upLabel, Res.drawable.arrow_up) { player.move(index, index - 1) })
+                    if (index in 0 until player.state.value.queue.lastIndex) add(MenuAction(downLabel, Res.drawable.chevron_down) { player.move(index, index + 1) })
+                }
+            }
+            MenuHost({ baseActions(track) + queueActions() }, Modifier.fillMaxWidth().reorderItem(reorder, index), tint = White.copy(alpha = 0.78f)) { more ->
             Column(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                         .background(if (current) White.copy(alpha = 0.10f) else Color.Transparent)
                         .hoverable(hover)
                         .clickable { player.playAt(index) }.padding(horizontal = 4.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
+                        if (queue.size > 1) ReorderHandle(reorder, index, queue.size, tint = White.copy(alpha = 0.7f))
+                    }
                     Artwork(track.thumbnailUrl, 54.dp, Modifier.size(54.dp), corner = 9.dp, person = false)
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(track.title, color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                         Text(track.artists.orEmpty(), color = White.copy(alpha = 0.62f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                     }
-                    Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
-                        if (hovered && !current) Box(
-                            Modifier.size(30.dp).clip(CircleShape).background(White.copy(alpha = 0.14f))
-                                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Remove from queue") { player.removeAt(index) },
-                            contentAlignment = Alignment.Center
-                        ) { Icon(painterResource(Res.drawable.close), "Remove from queue", Modifier.size(13.dp), tint = White) }
-                    }
+                    Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) { more() }
                 }
                 if (index < queue.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(White.copy(alpha = 0.08f)))
+            }
             }
         }
     }

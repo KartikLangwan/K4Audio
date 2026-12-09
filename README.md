@@ -28,7 +28,7 @@ Downloads are in this repository's [**Releases**](https://github.com/KartikLangw
 | **File** | [K4Audio-v2.14.27-RELEASE.apk](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.27/K4Audio-v2.14.27-RELEASE.apk) | [K4Audio-Setup-2.14.27.exe](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.27/K4Audio-Setup-2.14.27.exe) |
 | **Requires** | Android 7.0+, 64-bit ARM (arm64-v8a) | Windows 10 / 11, 64-bit |
 | **Size** | 26.4 MB | 116.2 MB |
-| **SHA-256** | `5265969A5380AC2BD1F866169CEFA6A908E4D63336936D6C580473B8EB66694E` | `022146A591B6334F9D44CD581EC21201F79D64004F11F07F1A45574175E36A93` |
+| **SHA-256** | `5265969A5380AC2BD1F866169CEFA6A908E4D63336936D6C580473B8EB66694E` | `6BB412C7BA9CF1E20B999AD1530DEB938E8DF5655EA8120D09495F2D24DFA082` |
 
 Android and Windows always share one version number: both are 2.14.27. Install the file over your current app; your library, likes, downloads and history stay. The Windows installer was re-issued under the same number, so if you already have Windows 2.14.27, download it and install it again. Libraries backed up from 2.14.26 need 2.14.26 or newer to restore.
 
@@ -40,7 +40,7 @@ Android and Windows always share one version number: both are 2.14.27. Install t
 
 - **Android:** an A-B loop in the player (tap A, tap B, tap again to clear), cover fallbacks, a steadier shutdown of the player service, notifications that alert once, and safer JioSaavn stream links.
 
-- **Re-issued on 2026-12-10:** this installer replaces the first 2.14.27 build under the same number. If you already have 2.14.27, run the installer again: it isn't offered as an update, and your library stays.
+- **Re-issued on 2026-12-10 (again):** the song menu (⋯ and right-click) and drag-to-reorder are back in the player's Up next and Recent lists, and Recently played on Home has a ⋯ menu.  this installer replaces the first 2.14.27 build under the same number. If you already have 2.14.27, run the installer again: it isn't offered as an update, and your library stays.
 - **GPU drawing by default:** the app draws with the graphics card and switches to the CPU automatically if needed. To turn it off, use Settings → Appearance → Performance → Hardware acceleration, or start the app with `--software`.
 - **Music island:** a capsule at the top middle of the screen. Point at it for the song, controls, progress and lyrics. It folds away when the pointer leaves.
 - **Windows media session:** the volume flyout, media keys and now-playing apps show the title, artist, cover and timeline.

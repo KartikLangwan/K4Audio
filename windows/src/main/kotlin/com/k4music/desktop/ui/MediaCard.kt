@@ -38,6 +38,7 @@ fun MediaCard(
     modifier: Modifier = Modifier,
     circle: Boolean = false,
     disc: Boolean = false,
+    actions: (() -> List<MenuAction>)? = null,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -48,6 +49,18 @@ fun MediaCard(
         if (!microMotion()) 1f else if (pressed) 0.98f else if (hovered) 1.05f else 1f,
         androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 380f), label = "cardScale"
     )
+    if (actions != null) {
+        MenuHost(actions, modifier, tint = androidx.compose.ui.graphics.Color.White) { more ->
+            Box {
+                MediaCard(title, subtitle, image, Modifier.fillMaxWidth(), circle, disc, null, onClick)
+                // The ⋯ button sits over the corner of the cover.
+                Box(Modifier.align(Alignment.TopEnd).padding(14.dp).clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f))) {
+                    more()
+                }
+            }
+        }
+        return
+    }
     Column(
         modifier
             .clip(RoundedCornerShape(12.dp))

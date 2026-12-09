@@ -193,7 +193,7 @@ fun SongRow(
 private val ButtonMenu = DpOffset(-1.dp, -1.dp)
 
 @Composable
-private fun SongMenu(offset: DpOffset, actions: () -> List<MenuAction>, close: () -> Unit) {
+internal fun SongMenu(offset: DpOffset, actions: () -> List<MenuAction>, close: () -> Unit) {
     DropdownMenu(expanded = true, onDismissRequest = close, offset = offset) {
         actions().forEach { action ->
             DropdownMenuItem(
@@ -290,3 +290,40 @@ fun MiniEqualizerBars(
     }
 }
 
+
+/**
+ * A row with the song menu attached: a right-click anywhere on it opens the menu at the cursor, and [row] gets a
+ * ready-made ⋯ button ([more]) to place wherever it likes (it opens the same menu under itself).
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+fun MenuHost(
+    actions: () -> List<MenuAction>, modifier: Modifier = Modifier, tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    row: @Composable (more: @Composable () -> Unit) -> Unit
+) {
+    var at by remember { mutableStateOf<DpOffset?>(null) }
+    var fromButton by remember { mutableStateOf(false) }
+    var height by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
+    Box(
+        modifier
+            .onSizeChanged { height = with(density) { it.height.toDp() } }
+            .onPointerEvent(PointerEventType.Press) { event ->
+                if (event.buttons.isSecondaryPressed) {
+                    val p = event.changes.first().position
+                    with(density) { at = DpOffset(p.x.toDp(), p.y.toDp()) }
+                    fromButton = false
+                }
+            }
+    ) {
+        row {
+            Box {
+                IconButton(onClick = { at = DpOffset.Zero; fromButton = true }, modifier = Modifier.size(32.dp)) {
+                    Icon(painterResource(Res.drawable.ellipsis_horizontal), org.jetbrains.compose.resources.stringResource(Res.string.more), Modifier.size(18.dp), tint = tint)
+                }
+                if (fromButton) at?.let { SongMenu(DpOffset.Zero, actions) { at = null } }
+            }
+        }
+        if (!fromButton) at?.let { SongMenu(DpOffset(it.x, it.y - height), actions) { at = null } }
+    }
+}

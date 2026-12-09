@@ -113,8 +113,10 @@ private val Base = Color(0xFF0E0F13)
 fun MusicIslandWindow(player: PlayerController, onOpenPlayer: () -> Unit) {
     val open by androidx.compose.runtime.rememberUpdatedState(onOpenPlayer)
     androidx.compose.runtime.DisposableEffect(player) {
-        val host = IslandHost(player) { open() }
-        onDispose { host.close() }
+        // The island is a bonus: if its native window cannot start on this PC, the app carries on without it.
+        val host = runCatching { IslandHost(player) { open() } }
+            .onFailure { com.k4music.desktop.AppLog.w("Island", "The music island could not start", it) }.getOrNull()
+        onDispose { runCatching { host?.close() } }
     }
 }
 

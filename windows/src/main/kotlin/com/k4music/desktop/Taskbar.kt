@@ -181,7 +181,8 @@ object Taskbar {
             u.PeekMessageW(msg, null, 0, 0, 0) // creates this thread's message queue before anyone posts to it
             var registered = emptyList<Int>()
             fun follow() {
-                if (mediaKeysWanted && registered.isEmpty()) {
+                // With a Windows media session the keys reach us through it; a second hotkey would act twice.
+                if (mediaKeysWanted && !Smtc.active && registered.isEmpty()) {
                     // A key another player already took is simply left to that player.
                     registered = keys.filter { (vk, id) -> u.RegisterHotKey(null, id, 0x4000 /* MOD_NOREPEAT */, vk) }.values.toList()
                     AppLog.i("Taskbar", "Media keys: ${registered.size} of ${keys.size}")

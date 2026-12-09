@@ -54,7 +54,13 @@ internal suspend fun copyStream(http: OkHttpClient, request: Request, first: okh
         val before = written
         val range = "bytes=$written-${minOf(written + PIECE_BYTES, total) - 1}"
         http.newCall(request.newBuilder().header("Range", range).build()).useCancellable { response ->
-            if (!response.isSuccessful) throw StreamRefusedException(response.code)
+            // A server that ignores Range answers 200 with the whole file; draining that again
+            // would append a duplicate. Ask the resolver for a fresh link instead.
+            if (response.code != 206) throw StreamRefusedException(response.code)
+            val contentRange = response.header("Content-Range")
+            if (contentRange != null && !contentRange.startsWith("bytes $before-")) {
+                throw StreamRefusedException(response.code)
+            }
             drain(response)
         }
         check(written > before) { "Stream ended at $written of $total bytes" }

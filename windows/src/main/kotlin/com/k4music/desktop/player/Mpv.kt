@@ -125,6 +125,11 @@ class Mpv(private val libraryDir: java.io.File) : AutoCloseable {
         } catch (error: Throwable) {
             failure = error.message ?: error.toString()
             closed = true
+            // start() can fail after mpv_create but before the event thread exists, when close()
+            // would otherwise return early and leak the handle.
+            if (::ctx.isInitialized && ::lib.isInitialized) {
+                runCatching { lib.mpv_terminate_destroy(ctx) }
+            }
             com.k4music.desktop.AppLog.e("mpv", "Could not start the player", error)
         }
     }
@@ -152,7 +157,7 @@ class Mpv(private val libraryDir: java.io.File) : AutoCloseable {
         ).forEach { (name, value) -> lib.mpv_set_option_string(ctx, name, value) }
         val initialized = lib.mpv_initialize(ctx)
         if (initialized < 0) {
-            lib.mpv_terminate_destroy(ctx)
+            // The caller's failure path destroys the handle; doing it here too would free it twice.
             error("mpv_initialize failed: ${lib.mpv_error_string(initialized)}")
         }
 

@@ -74,7 +74,8 @@ object DevTools {
         val dark = script.none { it.trim() == "theme light" }
         ImageComposeScene(size.first, size.second, Density(1f)) {
             setSingletonImageLoaderFactory(::k4ImageLoader)
-            K4Theme(dark = dark) {
+            val scheme = com.k4music.desktop.ui.ColorSchemes.active()
+            K4Theme(accent = scheme?.button ?: com.k4music.desktop.ui.K4Accent, dark = scheme?.dark ?: dark, scheme = scheme) {
                 CompositionLocalProvider(LocalNavigator provides navigator, LocalPlayer provides player) {
                     Shell(panel, playerOpen, FocusRequester())
                 }
@@ -129,6 +130,30 @@ object DevTools {
                         pump(5_000)
                     }
                     "search" -> { navigator.go(Screen.Search(line.substringAfter(' '))); pump(4_000) }
+                    // The music island on its own, hovered: `island <name>` writes <name>.png (with transparency).
+                    "island" -> {
+                        if (parts.getOrNull(2) == "pinned") System.setProperty("k4.islandPinned", "1")
+                        val iw = 1088; val ih = 190
+                        androidx.compose.ui.ImageComposeScene(iw, ih, Density(1f)) {
+                            com.k4music.desktop.ui.K4Theme(dark = true) {
+                                CompositionLocalProvider(LocalPlayer provides player, com.k4music.desktop.ui.LocalWindowActive provides true) {
+                                    com.k4music.desktop.ui.IslandRoot(player, onOpenPlayer = {})
+                                }
+                            }
+                        }.use { isc ->
+                            val t0 = System.nanoTime()
+                            fun spin(ms: Long) { val until = System.nanoTime() + ms * 1_000_000; do { isc.render(System.nanoTime() - t0); Thread.sleep(16) } while (System.nanoTime() < until) }
+                            spin(500)
+                            val over = androidx.compose.ui.geometry.Offset(544f, 12f)
+                            if (parts.getOrNull(2) != "pinned") {
+                                isc.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Enter, over)
+                                isc.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, over)
+                            }
+                            if (parts.size > 2 && parts[2] != "pinned") { spin(parts[2].toLong()); File(dir, "${parts[1]}-mid.png").writeBytes(isc.render(System.nanoTime() - t0).encodeToData(EncodedImageFormat.PNG)!!.bytes) }
+                            spin(2500)
+                            File(dir, "${parts[1]}.png").writeBytes(isc.render(System.nanoTime() - t0).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+                        }
+                    }
                     "size", "theme" -> Unit
                     // A fresh playlist of the current queue, opened (for reorder tests).
                     "mkplaylist" -> {
@@ -163,6 +188,10 @@ object DevTools {
                             "collapsed" -> com.k4music.desktop.prefs.Settings.sidebarCollapsed = parts[2].toBoolean()
                             "playlists" -> com.k4music.desktop.prefs.Settings.sidebarPlaylists = parts[2].toBoolean()
                             "hidden" -> com.k4music.desktop.prefs.Settings.hiddenNav = parts.getOrElse(2) { "" }
+                            "scheme" -> com.k4music.desktop.prefs.Settings.colorScheme = parts.getOrElse(2) { "" }
+                            "scale" -> com.k4music.desktop.prefs.Settings.uiScale = parts[2].toInt()
+                            "glass" -> com.k4music.desktop.prefs.Settings.glassStrength = parts[2].toInt()
+                            "corners" -> com.k4music.desktop.prefs.Settings.cornerRadius = parts[2].toInt()
                         }
                         pump(600)
                     }

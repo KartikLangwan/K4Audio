@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,7 +42,12 @@ fun MediaCard(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val scale by animateFloatAsState(if (hovered) 1.03f else 1f, label = "cardScale")
+    val pressed by interaction.collectIsPressedAsState()
+    // Hover lifts the art, a press sinks it; both with a little spring.
+    val scale by animateFloatAsState(
+        if (!microMotion()) 1f else if (pressed) 0.98f else if (hovered) 1.05f else 1f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 380f), label = "cardScale"
+    )
     Column(
         modifier
             .clip(RoundedCornerShape(12.dp))
@@ -50,10 +56,8 @@ fun MediaCard(
             .padding(6.dp),
         horizontalAlignment = if (circle) Alignment.CenterHorizontally else Alignment.Start
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).graphicsLayer { scaleX = scale; scaleY = scale; if (disc) rotationZ = if (hovered) 12f else 0f }, contentAlignment = Alignment.Center) {
-            Artwork(image, 160.dp, Modifier.fillMaxSize(), corner = if (circle || disc) 999.dp else 14.dp, person = circle)
-            // A song shows as a small record: round art with a spindle hole.
-            if (disc) Box(Modifier.fillMaxSize(0.13f).clip(CircleShape).background(MaterialTheme.colorScheme.surface))
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).graphicsLayer { scaleX = scale; scaleY = scale }, contentAlignment = Alignment.Center) {
+            Artwork(image, 160.dp, Modifier.fillMaxSize(), corner = if (circle) 999.dp else 16.dp, person = circle)
         }
         Text(
             title,

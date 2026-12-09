@@ -108,19 +108,21 @@ fun NowPlayingBar(
     // The monochrome theme keeps the bar neutral: the artwork colour only glows in when "sync accent" is on.
     val glow = if (Settings.syncAccentWithArtwork) ambient else colors.primary
     val glowStrength = if (isMonochrome(glow)) 0.3f else 1f
+    val edge = if (Settings.glassmorphism) colors.onSurface.copy(alpha = 0.12f) else colors.outlineVariant
 
     Box(modifier.fillMaxWidth().height(96.dp).padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp)) {
     // The capsule: the song's colour glows in from the left.
     Box(
         Modifier.fillMaxSize()
             .clip(RoundedCornerShape(39.dp))
+            .glassSheen(RoundedCornerShape(39.dp))
             .background(panelColor())
             .background(
                 androidx.compose.ui.graphics.Brush.horizontalGradient(
                     listOf(glow.copy(alpha = if (track != null) 0.32f * glowStrength else 0f), glow.copy(alpha = 0.08f * glowStrength), androidx.compose.ui.graphics.Color.Transparent)
                 )
             )
-            .border(1.dp, colors.outlineVariant, RoundedCornerShape(39.dp))
+            .border(glassRim() ?: androidx.compose.foundation.BorderStroke(1.dp, edge), RoundedCornerShape(39.dp))
     ) {
         Row(Modifier.fillMaxSize().padding(start = 9.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             // Left: what is playing
@@ -254,11 +256,13 @@ private fun DiscCover(url: String?, player: PlayerController, duration: Double, 
 @Composable
 fun PlayButton(playing: Boolean, buffering: Boolean, enabled: Boolean, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
         Modifier.size(size)
+            .pressScale(press, 0.92f)
             .clip(CircleShape)
             .background(brandBrush(), alpha = if (enabled) 1f else 0.4f)
-            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+            .clickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         if (buffering) CircularProgressIndicator(Modifier.size(size * 0.45f), color = androidx.compose.ui.graphics.Color.White, strokeWidth = 2.dp)

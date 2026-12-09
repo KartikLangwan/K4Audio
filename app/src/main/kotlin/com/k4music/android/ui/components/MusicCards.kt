@@ -1,7 +1,9 @@
 package com.k4music.android.ui.components
 
 import com.k4music.android.ui.theme.brandBrush
+import com.k4music.android.ui.theme.k4GlassSurface
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,18 +47,34 @@ import com.k4music.app.R
 import com.k4music.core.ui.LocalAppearance
 
 private val ArtworkShape = RoundedCornerShape(12.dp)
+private val LocalCoverArt = intArrayOf(
+    R.drawable.k4_cover_spectrum,
+    R.drawable.k4_cover_bluehour,
+    R.drawable.k4_cover_afterglow
+)
 
 @Composable
 fun MusicArtwork(
     url: Any?,
     modifier: Modifier = Modifier,
     @DrawableRes icon: Int = R.drawable.musical_notes,
-    shape: androidx.compose.ui.graphics.Shape = ArtworkShape
+    shape: androidx.compose.ui.graphics.Shape = ArtworkShape,
+    fallbackSeed: Int = url?.hashCode() ?: 0
 ) {
     val palette = LocalAppearance.current.colorPalette
+    val fallbackArt = if (icon != R.drawable.musical_notes) icon else LocalCoverArt[Math.floorMod(fallbackSeed, LocalCoverArt.size)]
     Box(modifier.clip(shape).background(palette.background2), contentAlignment = Alignment.Center) {
-        Icon(painterResource(icon), null, Modifier.size(28.dp), tint = palette.textDisabled)
-        AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (url == null) {
+            if (icon != R.drawable.musical_notes) Icon(painterResource(icon), null, Modifier.size(28.dp), tint = palette.textDisabled)
+            else Image(painterResource(fallbackArt), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        } else AsyncImage(
+            model = url,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            placeholder = painterResource(fallbackArt),
+            error = painterResource(fallbackArt),
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
@@ -106,9 +124,7 @@ fun FeaturedMusicCard(
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(palette.background1)
-            .background(Brush.horizontalGradient(listOf(palette.accent.copy(alpha = 0.22f), Color.Transparent)))
+            .k4GlassSurface(palette.accent, palette.isDark, 20.dp)
             .padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -137,7 +153,7 @@ fun FeaturedMusicCard(
                 Text(action, Modifier.padding(start = 6.dp), maxLines = 1)
             }
         }
-        if (artwork != null) MusicArtwork(artwork, Modifier.size(112.dp), shape = RoundedCornerShape(16.dp))
+        MusicArtwork(artwork, Modifier.size(112.dp), shape = RoundedCornerShape(16.dp), fallbackSeed = title.hashCode())
     }
 }
 
@@ -170,7 +186,8 @@ fun MusicTile(
                 Modifier
                     .size(size)
                     .border(if (playing) 2.dp else 0.dp, if (playing) palette.accent else Color.Transparent, shape),
-                shape = shape
+                shape = shape,
+                fallbackSeed = title.hashCode()
             )
             if (disc) Box(Modifier.size(size * 0.12f).clip(CircleShape).background(palette.background0))
             if (playing) Box(
@@ -209,11 +226,10 @@ fun MusicShortcut(title: String, @DrawableRes icon: Int, onClick: () -> Unit, mo
     val palette = LocalAppearance.current.colorPalette
     Row(
         modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(palette.background1)
+            .k4GlassSurface(palette.accent, palette.isDark, 16.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 10.dp),
+            .heightIn(min = 62.dp)
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {

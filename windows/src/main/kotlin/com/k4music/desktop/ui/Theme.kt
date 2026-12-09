@@ -58,7 +58,25 @@ fun parseHexColor(hex: String, fallback: Color = K4Accent): Color = runCatching 
     }
 }.getOrDefault(fallback)
 
-fun k4ColorScheme(accent: Color, dark: Boolean): ColorScheme {
+/** A scheme's colours as Material roles: main = background, sidebar = surface, card = raised surfaces, button = accent. */
+private fun schemeColors(s: ColorSchemeDef, accent: Color): ColorScheme {
+    val onAccent = if (isLightColor(accent)) Color.Black else Color.White
+    val base = if (s.dark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = accent, onPrimary = onAccent,
+        primaryContainer = accent.copy(alpha = if (s.dark) 0.16f else 0.12f), onPrimaryContainer = s.text,
+        secondary = accent, tertiary = s.notification,
+        background = s.main, onBackground = s.text,
+        surface = s.sidebar, onSurface = s.text,
+        surfaceVariant = s.card, onSurfaceVariant = s.subtext,
+        surfaceContainer = lerp(s.sidebar, s.card, 0.45f), surfaceContainerHigh = s.card,
+        outline = s.buttonDisabled, outlineVariant = lerp(s.card, s.main, 0.4f),
+        error = s.notificationError, onError = Color.White
+    )
+}
+
+fun k4ColorScheme(accent: Color, dark: Boolean, scheme: ColorSchemeDef? = null): ColorScheme {
+    if (scheme != null) return schemeColors(scheme, accent)
     // Near-white on dark surfaces reads as the accent; on light surfaces the monochrome accent flips to near-black.
     val a = if (!dark && isMonochrome(accent)) Color(0xFF111111) else accent
     val onAccent = if (isLightColor(a)) Color.Black else Color.White
@@ -114,14 +132,16 @@ private fun k4Typography(family: FontFamily) = Typography(
 )
 
 @Composable
-fun K4Theme(accent: Color = K4Accent, dark: Boolean = true, content: @Composable () -> Unit) {
+fun K4Theme(accent: Color = K4Accent, dark: Boolean = true, scheme: ColorSchemeDef? = null, content: @Composable () -> Unit) {
+    val family = if (com.k4music.desktop.prefs.Settings.uiFont == "system") FontFamily.SansSerif else poppins()
+    val radius = com.k4music.desktop.prefs.Settings.cornerRadius.coerceIn(4, 40)
     MaterialTheme(
-        colorScheme = k4ColorScheme(accent, dark),
-        typography = k4Typography(poppins()),
+        colorScheme = k4ColorScheme(accent, dark, scheme),
+        typography = k4Typography(family),
         shapes = Shapes(
-            small = RoundedCornerShape(8.dp),
-            medium = RoundedCornerShape(12.dp),
-            large = RoundedCornerShape(16.dp)
+            small = RoundedCornerShape((radius * 0.36f).dp),
+            medium = RoundedCornerShape((radius * 0.55f).dp),
+            large = RoundedCornerShape((radius * 0.73f).dp)
         )
     ) {
         // A surface gives every Text the right content colour for the theme.

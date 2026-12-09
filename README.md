@@ -25,18 +25,34 @@ Downloads are in this repository's [**Releases**](https://github.com/KartikLangw
 
 | | Android | Windows |
 | --- | --- | --- |
-| **File** | [K4Audio-v2.14.26-RELEASE.apk](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.26/K4Audio-v2.14.26-RELEASE.apk) | [K4Audio-Setup-2.14.26.exe](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.26/K4Audio-Setup-2.14.26.exe) |
+| **File** | [K4Audio-v2.14.26-RELEASE.apk](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.26/K4Audio-v2.14.26-RELEASE.apk) | [K4Audio-Setup-2.14.27.exe](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.27/K4Audio-Setup-2.14.27.exe) |
 | **Requires** | Android 7.0+, 64-bit ARM (arm64-v8a) | Windows 10 / 11, 64-bit |
-| **Size** | 26.4 MB | 115.8 MB |
-| **SHA-256** | `99A6426C7C224E14C57CA40F693339BD54E6CD14A585CB062356506B9E382177` | `0553E19EAD28612ED2A03C7F7E71D1B2EF96EF567BAA611CDF090E208D119FB7` |
+| **Size** | 26.4 MB | 116.2 MB |
+| **SHA-256** | `99A6426C7C224E14C57CA40F693339BD54E6CD14A585CB062356506B9E382177` | `8D85C6BEB26E4337762DB9E579A608A9FD7F0829009CBE98B8CDBAD71816B6CC` |
 
-2.14.26 installs over 2.12.14 and earlier 2.14.26 builds, and keeps your library, likes, downloads and history. If you already have 2.14.26, the app won't offer this build as an update because the number is the same: download it and install it over your current app. Libraries backed up from 2.14.26 need 2.14.26 or newer to restore.
+Android 2.14.26 and Windows 2.14.27 were re-issued under the same numbers. If you already have them, the app won't offer these builds as an update, so download the file and install it over your current app. Your library, likes, downloads and history stay. Android 2.14.26 installs over 2.12.14 and earlier 2.14.26 builds. Libraries backed up from 2.14.26 need 2.14.26 or newer to restore.
 
 **Android:** open the APK on your phone and allow *Install unknown apps* for your browser when Android asks. Updating from a build signed with a different key? Uninstall that build first.
 
 **Windows:** run the installer (no admin rights needed). It isn't code-signed yet, so on *Windows protected your PC* click **More info → Run anyway**. Later updates: Settings → Check for updates → **Update now**, or run a newer installer; it closes K4 Audio, updates it and keeps your library.
 
-## What's new in 2.14.26
+## What's new in 2.14.27 (Windows)
+
+- **Re-issued on 2026-12-09:** this installer replaces the first 2.14.27 build under the same number. If you already have 2.14.27, run the installer again: it isn't offered as an update, and your library stays.
+- **GPU drawing by default:** the app draws with the graphics card and switches to the CPU automatically if needed. To turn it off, use Settings → Appearance → Performance → Hardware acceleration, or start the app with `--software`.
+- **Music island:** a dot at the top of the screen. Click it for the song, controls, progress and lyrics. It folds away when the pointer leaves.
+- **Windows media session:** the volume flyout, media keys and now-playing apps show the title, artist, cover and timeline.
+- **New look:** liquid-glass panels, rounded covers and a redesigned full player.
+- **Colour schemes:** 11 built-in colour schemes, plus import of Spicetify `color.ini` files.
+- **Your look, your way:** settings for typeface, interface size, corner roundness, glass strength, compact rows and a custom accent.
+- **Keyboard shortcuts:** Left/Right seek, Up/Down volume, M mute, S shuffle, R repeat, L like, and B for A-B loop.
+- **Lighter music island:** it draws once per frame instead of twice, has no memory leak, and is easier to click.
+- **Fixed:** the app no longer crashes when the audio engine fails to start, likes no longer need two clicks, the colour no longer flashes between songs, and interrupted downloads resume.
+- **Playback no longer waits forever** when only YouTube is unreachable.
+- **Partly downloaded songs** are never cached as complete.
+- **Safer update check** and smaller stability fixes.
+
+## Earlier: what's new in 2.14.26 (Android and Windows)
 
 - **Picks up where you left off:** close the app while a song is playing and open it again: the same song carries on from the same moment. A paused song comes back paused and ready, so Play is instant. (Settings → Player on Android, Settings on PC.)
 - **Waits for the connection:** when the internet drops, the player says *Waiting for connection* and carries on by itself once you're back online. Songs are no longer switched to JioSaavn just because the connection dropped.
@@ -90,7 +106,7 @@ Every fix and how it was verified: [AUDIT.md](docs/AUDIT.md), [AUDIT-2026-10-24.
 - 🔍 Search songs, albums, artists, videos and playlists; discover by mood and genre
 - 🎤 Lyrics, including synchronized lyrics
 - 📱 Local music from your device, background playback, Android Auto
-- 🎨 Dynamic theme and Material You colours, dark purple design
+- 🎨 Dynamic theme and Material You colours, black-and-white minimal design
 - 🔗 Opens YouTube / YouTube Music links (`watch`, `playlist`, `channel`, …)
 - 🚫 No ads, no account needed, lightweight
 
@@ -100,6 +116,11 @@ Every fix and how it was verified: [AUDIT.md](docs/AUDIT.md), [AUDIT-2026-10-24.
 - ⌨️ Media keys and Bluetooth headphone buttons work in the background; Previous / Play-Pause / Next under the taskbar thumbnail
 - 💬 Discord status: *Playing K4 Audio* with the song and cover, and an icon next to your name in voice channels
 - 🪟 Resizable, hideable panels, navigation left or bottom, full screen (F11), system tray
+- 🏝️ **Music island:** a dot at the top of the screen. Click it for the song, controls, progress and lyrics; it folds away when the pointer leaves
+- 🎛️ **Windows media session:** the volume flyout, media keys and now-playing apps show the title, artist, cover and timeline
+- 🎨 **Colour schemes:** 11 built-in schemes, or import a Spicetify `color.ini`
+- ⌨️ **Keyboard shortcuts:** Left/Right seek, Up/Down volume, M mute, S shuffle, R repeat, L like, B for A-B loop
+- 🖥️ **GPU drawing:** uses the graphics card by default and falls back to the CPU automatically; turn it off in Settings → Appearance → Performance → Hardware acceleration, or start with `--software`
 - 🔄 In-app updates from this repository's releases
 
 ## Build from source

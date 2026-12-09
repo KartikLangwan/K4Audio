@@ -25,18 +25,20 @@ Downloads are in this repository's [**Releases**](https://github.com/KartikLangw
 
 | | Android | Windows |
 | --- | --- | --- |
-| **File** | [K4Audio-v2.14.26-RELEASE.apk](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.26/K4Audio-v2.14.26-RELEASE.apk) | [K4Audio-Setup-2.14.27.exe](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.27/K4Audio-Setup-2.14.27.exe) |
+| **File** | [K4Audio-v2.14.27-RELEASE.apk](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.27/K4Audio-v2.14.27-RELEASE.apk) | [K4Audio-Setup-2.14.27.exe](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.27/K4Audio-Setup-2.14.27.exe) |
 | **Requires** | Android 7.0+, 64-bit ARM (arm64-v8a) | Windows 10 / 11, 64-bit |
 | **Size** | 26.4 MB | 116.2 MB |
-| **SHA-256** | `99A6426C7C224E14C57CA40F693339BD54E6CD14A585CB062356506B9E382177` | `8D85C6BEB26E4337762DB9E579A608A9FD7F0829009CBE98B8CDBAD71816B6CC` |
+| **SHA-256** | `20F2F3F78751F6A1A2468D2D64A400FE1862DDE55D2F69C8EFBA831F8532A064` | `8D85C6BEB26E4337762DB9E579A608A9FD7F0829009CBE98B8CDBAD71816B6CC` |
 
-Android 2.14.26 and Windows 2.14.27 were re-issued under the same numbers. If you already have them, the app won't offer these builds as an update, so download the file and install it over your current app. Your library, likes, downloads and history stay. Android 2.14.26 installs over 2.12.14 and earlier 2.14.26 builds. Libraries backed up from 2.14.26 need 2.14.26 or newer to restore.
+Android and Windows always share one version number: both are 2.14.27. Install the file over your current app; your library, likes, downloads and history stay. The Windows installer was re-issued under the same number, so if you already have Windows 2.14.27, download it and install it again. Libraries backed up from 2.14.26 need 2.14.26 or newer to restore.
 
 **Android:** open the APK on your phone and allow *Install unknown apps* for your browser when Android asks. Updating from a build signed with a different key? Uninstall that build first.
 
 **Windows:** run the installer (no admin rights needed). It isn't code-signed yet, so on *Windows protected your PC* click **More info → Run anyway**. Later updates: Settings → Check for updates → **Update now**, or run a newer installer; it closes K4 Audio, updates it and keeps your library.
 
-## What's new in 2.14.27 (Windows)
+## What's new in 2.14.27
+
+- **Android:** an A-B loop in the player (tap A, tap B, tap again to clear), cover fallbacks, a steadier shutdown of the player service, notifications that alert once, and safer JioSaavn stream links.
 
 - **Re-issued on 2026-12-09:** this installer replaces the first 2.14.27 build under the same number. If you already have 2.14.27, run the installer again: it isn't offered as an update, and your library stays.
 - **GPU drawing by default:** the app draws with the graphics card and switches to the CPU automatically if needed. To turn it off, use Settings → Appearance → Performance → Hardware acceleration, or start the app with `--software`.

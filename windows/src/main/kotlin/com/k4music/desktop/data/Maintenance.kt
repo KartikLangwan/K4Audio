@@ -167,12 +167,13 @@ object Maintenance {
     fun restartApp() = onRestart()
 
     /** Drains output while waiting, validates exit status, and kills the process on cancellation. */
-    internal suspend fun runTool(command: List<String>, timeoutSeconds: Long): String =
+    internal suspend fun runTool(command: List<String>, timeoutSeconds: Long, env: Map<String, String> = emptyMap()): String =
         kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
             val process = ProcessBuilder(command).redirectErrorStream(true).apply {
                 val temp = AppPaths.local.resolve("tmp").apply { mkdirs() }
                 environment()["TEMP"] = temp.absolutePath
                 environment()["TMP"] = temp.absolutePath
+                environment().putAll(env)
             }.start()
             val output = StringBuffer()
             val reader = Thread({

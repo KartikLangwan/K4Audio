@@ -122,23 +122,30 @@ object Updater {
         }
     }
 
-    /** Thumbprint of the Authenticode signer of [file]; null when unsigned or the file was altered. */
+    /**
+     * Thumbprint of the Authenticode signer of [file]; null when unsigned or altered.
+     * Throws when the signature could not be read.
+     */
     internal suspend fun signer(file: File): String? {
-        val path = file.absolutePath.replace("'", "''")
-        val script = "\$s = Get-AuthenticodeSignature -LiteralPath '$path'; " +
-            "if (\$s.Status -eq 'HashMismatch' -or -not \$s.SignerCertificate) { '' } else { \$s.SignerCertificate.Thumbprint }"
-        return com.k4music.desktop.data.Maintenance.runTool(
-            listOf("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script), 30
+        val script = "\$s = Get-AuthenticodeSignature -LiteralPath \$env:K4_SIGN_PATH; " +
+            "if (\$s.Status -eq 'HashMismatch' -or -not \$s.SignerCertificate) { 'UNSIGNED' } else { \$s.SignerCertificate.Thumbprint }"
+        val line = com.k4music.desktop.data.Maintenance.runTool(
+            listOf("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script), 30,
+            mapOf("K4_SIGN_PATH" to file.absolutePath)
         ).lines().map { it.trim() }.lastOrNull { it.isNotBlank() }
-            // Only a thumbprint counts: a warning or banner line from PowerShell must never pass as a signer.
-            ?.takeIf { it.matches(Regex("[0-9A-Fa-f]{40}")) }
+        // Only a thumbprint counts: a warning or banner line from PowerShell must never pass as a signer.
+        return when {
+            line == "UNSIGNED" -> null
+            line != null && line.matches(Regex("[0-9A-Fa-f]{40}")) -> line
+            else -> throw java.io.IOException("Could not read the signature of ${file.name}")
+        }
     }
 
     /** The signer of the installed app's own launcher; null in dev runs or when it is unsigned. */
     private suspend fun installedSigner(): String? {
         if (System.getProperty("jpackage.app-version") == null) return null
         val exe = ProcessHandle.current().info().command().orElse(null)?.let(::File) ?: return null
-        return runCatching { signer(exe) }.getOrNull()
+        return signer(exe)
     }
 
     /** Starts the installer; it closes this app itself (see the installer's PrepareToInstall). */

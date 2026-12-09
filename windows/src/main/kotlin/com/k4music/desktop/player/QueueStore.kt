@@ -23,7 +23,7 @@ object QueueStore {
     private val file get() = AppPaths.data.resolve("queue.json")
     /** Playback position only ("index seconds"): rewritten every few seconds, while the big queue file is not. */
     private val positionFile get() = AppPaths.data.resolve("queue.pos")
-    private var onDisk: Saved? = null
+    @Volatile private var onDisk: Saved? = null
     private val json = Json { ignoreUnknownKeys = true }
     private val writer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "k4-queue").apply { isDaemon = true } }
     @Volatile private var pending: ScheduledFuture<*>? = null

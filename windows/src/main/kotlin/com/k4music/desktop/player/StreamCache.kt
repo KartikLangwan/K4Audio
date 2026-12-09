@@ -49,7 +49,8 @@ internal suspend fun copyStream(http: OkHttpClient, request: Request, first: okh
     }
     drain(first)
     if (first.code != 206) return // a server that sent the whole thing at once
-    val total = first.streamLength() ?: return
+    val total = first.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+        ?: throw java.io.IOException("Partial reply without a total length") // never keep a piece as the whole song
     while (written < total) {
         val before = written
         val range = "bytes=$written-${minOf(written + PIECE_BYTES, total) - 1}"
@@ -115,8 +116,9 @@ object StreamCache {
         var size = files.filter { it.isFile && !it.name.endsWith(".part") }.sumOf { it.length() }
         for (file in files.filter { it.isFile && !it.name.endsWith(".part") }.sortedBy { it.lastModified() }) {
             if (size <= maxBytes) return
-            size -= file.length()
-            file.delete()
+            // Only count it as freed when the delete worked (mpv may hold the file open).
+            val len = file.length()
+            if (file.delete()) size -= len
         }
     }
 }

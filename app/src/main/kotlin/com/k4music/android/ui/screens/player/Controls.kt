@@ -161,7 +161,7 @@ fun Controls(
 
 /**
  * A-B loop: tap once to mark the start (A), again to mark the end (B) and loop that part, a third time to clear it.
- * It follows the song and only checks the position (every 150 ms) while a loop is running.
+ * It follows the song and only checks the position (every 50 ms) while a loop is running.
  */
 @Composable
 private fun AbLoop(binder: PlayerService.Binder, songId: String) {
@@ -173,7 +173,7 @@ private fun AbLoop(binder: PlayerService.Binder, songId: String) {
         val end = b ?: return@LaunchedEffect
         while (true) {
             if (binder.player.currentPosition >= end) binder.player.seekTo(start)
-            kotlinx.coroutines.delay(150)
+            kotlinx.coroutines.delay(50)
         }
     }
     fun time(ms: Long) = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)

@@ -54,7 +54,7 @@ abstract class NotificationChannels {
         ): Pair<Int, Notification> =
             (notificationId ?: randomNotificationId()) to NotificationCompat.Builder(context, id)
                 .let {
-                    if (notificationId == null) it else it.setOnlyAlertOnce(false)
+                    if (notificationId == null) it else it.setOnlyAlertOnce(true)
                 }
                 .run(notification)
                 .build()

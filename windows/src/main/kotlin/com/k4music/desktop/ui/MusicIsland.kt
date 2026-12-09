@@ -81,6 +81,7 @@ import com.k4music.desktop.res.play_skip_forward
 import com.k4music.desktop.res.previous_track
 import com.k4music.desktop.res.text
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.swing.Swing
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -168,12 +169,10 @@ private class IslandHost(player: PlayerController, onOpenPlayer: () -> Unit) {
         setBounds(bounds.x + (bounds.width - this@IslandHost.width) / 2, bounds.y, this@IslandHost.width, this@IslandHost.height)
     }
 
-    /** The scene always paints an opaque background, so each frame is drawn over black and over white and the alpha is worked out from the two. */
-    private var matte by androidx.compose.runtime.mutableStateOf(Color.Black)
-    private val scene = androidx.compose.ui.ImageComposeScene(pxW, pxH, Density(scale.toFloat())) {
-        K4Theme(dark = true) {
+    private val scene = androidx.compose.ui.ImageComposeScene(pxW, pxH, Density(scale.toFloat()), coroutineContext = kotlinx.coroutines.Dispatchers.Swing) {
+        K4Theme(dark = true, transparent = true) {
             CompositionLocalProvider(LocalPlayer provides player, LocalWindowActive provides true) {
-                IslandRoot(player, onOpenPlayer, windowW = windowDp, background = matte, hoverOpens = hoverOpens)
+                IslandRoot(player, onOpenPlayer, windowW = windowDp, hoverOpens = hoverOpens)
             }
         }
     }
@@ -234,26 +233,38 @@ private class IslandHost(player: PlayerController, onOpenPlayer: () -> Unit) {
     private var lastDrawn = 0L
 
     init {
+        // Any failure while starting tears down what was already made; the caller then runs without an island.
+        try { start() } catch (t: Throwable) { runCatching { close() }; throw t }
+    }
+
+    private fun start() {
         window.isVisible = true
         hwnd = com.sun.jna.Native.getComponentPointer(window)
         // Layered (per-pixel alpha), tool window (no taskbar button), never takes focus.
         val style = com.sun.jna.Pointer.nativeValue(user32.GetWindowLongPtrW(hwnd, -20))
         user32.SetWindowLongPtrW(hwnd, -20, com.sun.jna.Pointer.createConstant(style or 0x80000L or 0x80L or 0x08000000L))
-        memDc = gdi32.CreateCompatibleDC(null)
+        val dc = gdi32.CreateCompatibleDC(null)
         val out = com.sun.jna.ptr.PointerByReference()
-        dib = gdi32.CreateDIBSection(memDc, info, 0, out, null, 0)
+        val section = gdi32.CreateDIBSection(dc, info, 0, out, null, 0)
+        if (dc == null || section == null) {
+            section?.let { gdi32.DeleteObject(it) }
+            dc?.let { gdi32.DeleteDC(it) }
+            throw IllegalStateException("Island bitmap could not be created")
+        }
+        memDc = dc
+        dib = section
         bits = out.value
-        gdi32.SelectObject(memDc!!, dib!!)
+        gdi32.SelectObject(dc, section)
         redraw(force = true)
         canvas.addMouseListener(object : java.awt.event.MouseAdapter() {
             override fun mouseEntered(e: java.awt.event.MouseEvent) = send(PointerEventType.Enter, e)
             override fun mouseExited(e: java.awt.event.MouseEvent) = send(PointerEventType.Exit, e)
-            override fun mousePressed(e: java.awt.event.MouseEvent) = send(PointerEventType.Press, e, pressed = true)
+            override fun mousePressed(e: java.awt.event.MouseEvent) = send(PointerEventType.Press, e, pressed = javax.swing.SwingUtilities.isLeftMouseButton(e))
             override fun mouseReleased(e: java.awt.event.MouseEvent) = send(PointerEventType.Release, e)
         })
         canvas.addMouseMotionListener(object : java.awt.event.MouseMotionAdapter() {
             override fun mouseMoved(e: java.awt.event.MouseEvent) = send(PointerEventType.Move, e)
-            override fun mouseDragged(e: java.awt.event.MouseEvent) = send(PointerEventType.Move, e, pressed = true)
+            override fun mouseDragged(e: java.awt.event.MouseEvent) = send(PointerEventType.Move, e, pressed = javax.swing.SwingUtilities.isLeftMouseButton(e))
         })
         ticker.start()
     }
@@ -271,6 +282,7 @@ private class IslandHost(player: PlayerController, onOpenPlayer: () -> Unit) {
      * Draws a frame while something moves, and about once a second otherwise. The scene reports state changes as
      * "invalidations" but not a spring still waiting for its next frame, so after any change or mouse event frames
      * keep coming for 1.5 s, which is longer than the slowest animation.
+     * Each frame is drawn once, on a transparent background, so its pixels already carry premultiplied alpha.
      */
     private fun redraw(force: Boolean = false, input: Boolean = false) {
         val now = System.nanoTime()
@@ -278,26 +290,12 @@ private class IslandHost(player: PlayerController, onOpenPlayer: () -> Unit) {
         if (changed || input) activeUntil = now + 1_500_000_000L
         if (!force && !changed && now > activeUntil && now - lastDrawn < 1_000_000_000L) return
         lastDrawn = now
-        val time = now - startNanos
         val info = org.jetbrains.skia.ImageInfo(pxW, pxH, org.jetbrains.skia.ColorType.BGRA_8888, org.jetbrains.skia.ColorAlphaType.PREMUL)
-        matte = Color.Black
-        val onBlack = org.jetbrains.skia.Bitmap.makeFromImage(scene.render(time)).readPixels(info, pxW * 4, 0, 0) ?: return
-        matte = Color.White
-        val onWhite = org.jetbrains.skia.Bitmap.makeFromImage(scene.render(time + 1)).readPixels(info, pxW * 4, 0, 0) ?: return
-        // Over black a pixel is alpha * colour, over white it is alpha * colour + (1 - alpha) * 255, so the difference is (1 - alpha) * 255.
-        // The black version is already premultiplied, which is what Windows wants.
-        var i = 0
-        while (i < onBlack.size) {
-            val diff = ((onWhite[i].toInt() and 255) - (onBlack[i].toInt() and 255) +
-                (onWhite[i + 1].toInt() and 255) - (onBlack[i + 1].toInt() and 255) +
-                (onWhite[i + 2].toInt() and 255) - (onBlack[i + 2].toInt() and 255)) / 3
-            val alpha = (255 - diff).coerceIn(0, 255)
-            onBlack[i + 3] = alpha.toByte()
-            // Rounding can leave a colour above its alpha, which Windows would draw as a glow; keep it valid.
-            for (c in 0..2) if ((onBlack[i + c].toInt() and 255) > alpha) onBlack[i + c] = alpha.toByte()
-            i += 4
-        }
-        bits?.write(0, onBlack, 0, onBlack.size)
+        // The scene is drawn on a transparent background, so its pixels already carry premultiplied alpha, which is what Windows wants.
+        val pixels = scene.render(now - startNanos).use { image ->
+            org.jetbrains.skia.Bitmap.makeFromImage(image).use { it.readPixels(info, pxW * 4, 0, 0) }
+        } ?: return
+        bits?.write(0, pixels, 0, pixels.size)
         user32.UpdateLayeredWindow(hwnd, null, null, size, memDc!!, origin, 0, blend, 2 /* ULW_ALPHA */)
     }
 
@@ -345,6 +343,13 @@ internal fun IslandRoot(
     LaunchedEffect(windowSize) { onWindowSize(windowSize) }
 
     Box(Modifier.fillMaxSize().background(background).hoverable(hover), contentAlignment = Alignment.TopStart) {
+        // The dot is tiny; a nearly invisible pad around it (alpha 1/255, so Windows still sends it clicks) makes it easy to hit.
+        if (!expanded) Box(
+            Modifier.offset(x = ((windowW ?: windowSize.width) - DotW * 3) / 2)
+                .size(DotW * 3, TopGap + DotH + 14.dp)
+                .background(Color.Black.copy(alpha = 1f / 255f))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { expanded = true }
+        )
         GlassCard(
             player, track, playback.playing, playback.buffering, playback.durationSeconds,
             expanded, showLyrics && track != null, cardW, cardH, windowW ?: windowSize.width,

@@ -132,7 +132,7 @@ private fun k4Typography(family: FontFamily) = Typography(
 )
 
 @Composable
-fun K4Theme(accent: Color = K4Accent, dark: Boolean = true, scheme: ColorSchemeDef? = null, content: @Composable () -> Unit) {
+fun K4Theme(accent: Color = K4Accent, dark: Boolean = true, scheme: ColorSchemeDef? = null, transparent: Boolean = false, content: @Composable () -> Unit) {
     val family = if (com.k4music.desktop.prefs.Settings.uiFont == "system") FontFamily.SansSerif else poppins()
     val radius = com.k4music.desktop.prefs.Settings.cornerRadius.coerceIn(4, 40)
     MaterialTheme(
@@ -146,7 +146,7 @@ fun K4Theme(accent: Color = K4Accent, dark: Boolean = true, scheme: ColorSchemeD
     ) {
         // A surface gives every Text the right content colour for the theme.
         androidx.compose.material3.Surface(
-            color = MaterialTheme.colorScheme.background,
+            color = if (transparent) Color.Transparent else MaterialTheme.colorScheme.background,
             contentColor = MaterialTheme.colorScheme.onBackground,
             content = content
         )

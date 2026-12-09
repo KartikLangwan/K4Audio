@@ -5,6 +5,7 @@ import com.k4music.desktop.player.Track
 import com.k4music.desktop.prefs.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -45,10 +46,12 @@ object DiscordPresence {
     private var pipe: RandomAccessFile? = null
     private var sent: String? = null
     private var sentAt = 0L
+    // The presence loop; kept so close() can stop it.
+    private var loopJob: Job? = null
 
     fun attach(player: PlayerController) {
         if (!available) return
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        loopJob = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             while (true) {
                 runCatching { update(player) }.onFailure { e ->
                     AppLog.w("Discord", "Presence update failed: ${e.message}")
@@ -222,5 +225,8 @@ object DiscordPresence {
     }
 
     /** Clears the status on exit (Discord also clears it when the pipe closes). */
-    fun close() = disconnect()
+    fun close() {
+        loopJob?.cancel()
+        disconnect()
+    }
 }

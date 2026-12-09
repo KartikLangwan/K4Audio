@@ -203,6 +203,7 @@ object LibraryTransfer {
             val deadline = System.currentTimeMillis() + timeoutMs
             val result = AtomicReference<TransferDoc?>(null)
             val slots = Semaphore(MAX_CONNECTIONS)
+            val budget = java.util.concurrent.atomic.AtomicLong(MAX_BYTES.toLong()) // bytes all connections may hold before they are checked
             val lock = Any()
             while (!server.isClosed && result.get() == null) {
                 val left = deadline - System.currentTimeMillis()
@@ -212,7 +213,7 @@ object LibraryTransfer {
                 if (!slots.tryAcquire()) { runCatching { socket.close() }; continue }
                 thread(isDaemon = true, name = "k4-transfer-conn") {
                     try {
-                        socket.use { handle(it, lock, result, onLibrary) }
+                        socket.use { handle(it, lock, result, budget, onLibrary) }
                     } finally {
                         slots.release()
                         if (result.get() != null) runCatching { server.close() } // wakes the accept loop
@@ -222,7 +223,7 @@ object LibraryTransfer {
             return result.get()
         }
 
-        private fun handle(socket: Socket, lock: Any, result: AtomicReference<TransferDoc?>, onLibrary: (TransferDoc) -> String) {
+        private fun handle(socket: Socket, lock: Any, result: AtomicReference<TransferDoc?>, budget: java.util.concurrent.atomic.AtomicLong, onLibrary: (TransferDoc) -> String) {
             socket.soTimeout = READ_TIMEOUT_MS
             val input = DataInputStream(socket.getInputStream().buffered())
             val out = DataOutputStream(socket.getOutputStream())
@@ -230,7 +231,16 @@ object LibraryTransfer {
                 check(input.readInt() == MAGIC) { "Not K4 Audio" }
                 val size = input.readInt()
                 check(size in 1..MAX_BYTES) { "Too large" }
-                unpack(ByteArray(size).also(input::readFully), crypto)
+                // Together, connections that are not checked yet may hold at most MAX_BYTES, whatever their number.
+                if (budget.addAndGet(-size.toLong()) < 0) {
+                    budget.addAndGet(size.toLong())
+                    error("Busy")
+                }
+                try {
+                    unpack(ByteArray(size).also(input::readFully), crypto)
+                } finally {
+                    budget.addAndGet(size.toLong())
+                }
             }.getOrNull()
             if (doc == null) {
                 runCatching { out.writeUTF("ERR This code is not valid any more. Show a new one on the PC.") }

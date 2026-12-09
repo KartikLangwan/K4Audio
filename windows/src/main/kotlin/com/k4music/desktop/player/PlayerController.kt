@@ -432,6 +432,7 @@ class PlayerController(private val mpv: Mpv, private val resolver: StreamResolve
     /** Restarts the song when past 3 s, otherwise goes back (wrapping only with Repeat all). */
     fun previous() = scope.launch {
         val s = _state.value
+        pendingSeek = null // a queued seek must not replay after this
         when {
             _position.value > 3 || s.queue.isEmpty() -> mpv.seek(0.0)
             s.index > 0 -> { _state.update { it.copy(index = it.index - 1) }; load() }
@@ -495,7 +496,7 @@ class PlayerController(private val mpv: Mpv, private val resolver: StreamResolve
     val abLoop: StateFlow<Pair<Double?, Double?>> = _abLoop.asStateFlow()
 
     /** First call marks A at the current position, the second marks B and starts looping, the third clears the loop. */
-    fun cycleAbLoop() {
+    fun cycleAbLoop() = scope.launch {
         val (a, b) = _abLoop.value
         val here = _position.value
         fun at(seconds: Double) = "%.3f".format(java.util.Locale.ROOT, seconds)
@@ -738,11 +739,14 @@ class PlayerController(private val mpv: Mpv, private val resolver: StreamResolve
         if (!closed) prefetchNext() // the song after this one may just have changed
     }
 
+    // Any of several hosts: one blocked service must not look like no internet.
     private suspend fun online(): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            Socket().use { it.connect(InetSocketAddress("music.youtube.com", 443), 3_000) }
-            true
-        }.getOrDefault(false)
+        listOf("music.youtube.com", "www.jiosaavn.com", "one.one.one.one").any { host ->
+            runCatching {
+                Socket().use { it.connect(InetSocketAddress(host, 443), 3_000) }
+                true
+            }.getOrDefault(false)
+        }
     }
 
     fun close() = runBlocking {

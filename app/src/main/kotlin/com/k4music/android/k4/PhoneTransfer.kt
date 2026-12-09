@@ -10,6 +10,7 @@ import com.k4music.providers.sync.LibraryTransfer
 import com.k4music.providers.sync.LocalPlaylist
 import com.k4music.providers.sync.SongMeta
 import com.k4music.providers.sync.SyncCrypto
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -62,6 +63,7 @@ object PhoneTransfer {
             val parts = reply.split(' ')
             if (parts.firstOrNull() == "OK") Result.Sent(parts.getOrNull(1)?.toIntOrNull() ?: 0, parts.getOrNull(2)?.toIntOrNull() ?: 0)
             else Result.Failed(reply.removePrefix("ERR").trim())
-        }.getOrElse { Result.Failed(it.message ?: it.javaClass.simpleName) }
+        }.onFailure { if (it is CancellationException) throw it }
+            .getOrElse { Result.Failed(it.message ?: it.javaClass.simpleName) }
     }
 }

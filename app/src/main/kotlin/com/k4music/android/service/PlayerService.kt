@@ -618,32 +618,39 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     override fun onDestroy() {
         playbackRecoveryJob?.cancel()
         runCatching { getSystemService<android.net.ConnectivityManager>()?.unregisterNetworkCallback(networkWatch) }
-        runCatching {
-            maybeSavePlayerQueue()
+        // Each step on its own: one failing must not leave the player or session unreleased.
+        runCatching { maybeSavePlayerQueue() }
 
+        runCatching { handler.removeCallbacksAndMessages(null) }
+
+        runCatching {
             player.removeListener(this)
             player.stop()
             player.release()
+        }
 
-            unregisterReceiver(notificationActionReceiver)
+        runCatching { unregisterReceiver(notificationActionReceiver) }
 
+        runCatching {
             mediaSession.isActive = false
             mediaSession.release()
             // The cache is a process singleton (see createCache): downloads still use it after this service dies.
+        }
 
+        runCatching {
             if (isAtLeastAndroid6) {
                 audioDeviceCallback?.let {
                     audioManager?.unregisterAudioDeviceCallback(it)
                     audioDeviceCallback = null
                 }
             }
-            loudnessEnhancer?.release()
-            audioEffects.release()
-            preferenceUpdaterJob?.cancel()
-
-            coroutineScope.cancel()
-            glyphInterface.close()
         }
+
+        runCatching { loudnessEnhancer?.release() }
+        runCatching { audioEffects.release() }
+        runCatching { preferenceUpdaterJob?.cancel() }
+        runCatching { coroutineScope.cancel() }
+        runCatching { glyphInterface.close() }
 
         super.onDestroy()
     }

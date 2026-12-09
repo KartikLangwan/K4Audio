@@ -135,7 +135,7 @@ object DevTools {
                         if (parts.getOrNull(2) == "pinned") System.setProperty("k4.islandPinned", "1")
                         val iw = 1088; val ih = 190
                         androidx.compose.ui.ImageComposeScene(iw, ih, Density(1f)) {
-                            com.k4music.desktop.ui.K4Theme(dark = true) {
+                            com.k4music.desktop.ui.K4Theme(dark = true, transparent = true) {
                                 CompositionLocalProvider(LocalPlayer provides player, com.k4music.desktop.ui.LocalWindowActive provides true) {
                                     com.k4music.desktop.ui.IslandRoot(player, onOpenPlayer = {})
                                 }

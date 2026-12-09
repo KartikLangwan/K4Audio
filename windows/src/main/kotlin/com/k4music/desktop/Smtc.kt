@@ -180,7 +180,7 @@ object Smtc {
     // ---- cover ----
 
     private fun thumbnail(du: Pointer, url: String?) {
-        if (url.isNullOrBlank() || !url.startsWith("http")) return
+        if (url.isNullOrBlank() || !url.startsWith("https://")) return
         val c = combase ?: return
         val uriFactory = factory(c, "Windows.Foundation.Uri", IID_URI_FACTORY) ?: return
         val statics = factory(c, "Windows.Storage.Streams.RandomAccessStreamReference", IID_STREAM_REF_STATICS)

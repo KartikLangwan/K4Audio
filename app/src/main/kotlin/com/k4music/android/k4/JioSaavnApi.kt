@@ -11,6 +11,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import org.json.JSONObject
+import java.net.URI
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
@@ -51,7 +52,7 @@ class JioSaavnApi(client: OkHttpClient? = null) {
 
     /** Expand reader: both new catalogue keys and all existing URL/cache identities remain valid. */
     suspend fun resolveMediaKey(key: String, quality: String = "320"): String? = try {
-        withTimeoutOrNull(12_000) {
+        withTimeoutOrNull(20_000) {
             if (!key.startsWith("saavn:")) return@withTimeoutOrNull null
             if (!key.startsWith(SAAVN_CATALOG_PREFIX)) return@withTimeoutOrNull bestVariant(key.removePrefix("saavn:"), quality = quality)
             val id = saavnCatalogueId(key) ?: return@withTimeoutOrNull null
@@ -73,7 +74,7 @@ class JioSaavnApi(client: OkHttpClient? = null) {
 
     /** Best verified CDN file for a Saavn stream URL, or null when none serve. */
     suspend fun bestVariant(url: String, excluded: Set<String> = emptySet(), quality: String = "320"): String? {
-        if (isPreviewUrl(url)) return null
+        if (isPreviewUrl(url) || !isTrustedStream(url)) return null
         // Unknown naming scheme: the url itself is the only candidate.
         val base = saavnBase(url) ?: return url.takeIf { it.startsWith("http") && it !in excluded }
         val ladder = listOf("320", "160", "96")
@@ -88,6 +89,13 @@ class JioSaavnApi(client: OkHttpClient? = null) {
     }
 
     fun isSaavnStream(url: String): Boolean = url.contains("saavncdn.com")
+
+    // Same host rule as SaavnKeys.kt streamIdentity: https only, saavncdn.com or a subdomain of it.
+    private fun isTrustedStream(url: String): Boolean = runCatching {
+        val uri = URI(url)
+        val host = uri.host?.lowercase().orEmpty()
+        uri.scheme == "https" && (host == "saavncdn.com" || host.endsWith(".saavncdn.com"))
+    }.getOrDefault(false)
 
     private suspend fun fetch(query: String, limit: Int, page: Int): List<K4Song> {
         val q = query.trim()
@@ -121,7 +129,7 @@ class JioSaavnApi(client: OkHttpClient? = null) {
                 val image = r.optString("image").replace("150x150", "500x500")
                 val encUrl = r.optString("encrypted_media_url")
                     .ifBlank { r.optString("encrypted_drm_media_url") }
-                val stream = if (encUrl.isNotBlank()) decryptSaavn(encUrl).orEmpty() else ""
+                val stream = (if (encUrl.isNotBlank()) decryptSaavn(encUrl).orEmpty() else "").takeIf { it.isBlank() || isTrustedStream(it) }.orEmpty()
                 rememberStream(id, stream)
                 out += K4Song(
                     id = "saavn_$id",

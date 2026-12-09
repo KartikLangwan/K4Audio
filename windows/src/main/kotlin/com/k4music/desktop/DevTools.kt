@@ -137,13 +137,14 @@ object DevTools {
                         androidx.compose.ui.ImageComposeScene(iw, ih, Density(1f)) {
                             com.k4music.desktop.ui.K4Theme(dark = true, transparent = true) {
                                 CompositionLocalProvider(LocalPlayer provides player, com.k4music.desktop.ui.LocalWindowActive provides true) {
-                                    com.k4music.desktop.ui.IslandRoot(player, onOpenPlayer = {})
+                                    com.k4music.desktop.ui.IslandRoot(player, onOpenPlayer = {}, windowW = androidx.compose.ui.unit.Dp(iw.toFloat()), hoverOpens = com.k4music.desktop.prefs.Settings.islandHoverOpen)
                                 }
                             }
                         }.use { isc ->
                             val t0 = System.nanoTime()
                             fun spin(ms: Long) { val until = System.nanoTime() + ms * 1_000_000; do { isc.render(System.nanoTime() - t0); Thread.sleep(16) } while (System.nanoTime() < until) }
                             spin(500)
+                            File(dir, "${parts[1]}-closed.png").writeBytes(isc.render(System.nanoTime() - t0).encodeToData(EncodedImageFormat.PNG)!!.bytes)
                             val over = androidx.compose.ui.geometry.Offset(544f, 12f)
                             if (parts.getOrNull(2) != "pinned") {
                                 isc.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Enter, over)

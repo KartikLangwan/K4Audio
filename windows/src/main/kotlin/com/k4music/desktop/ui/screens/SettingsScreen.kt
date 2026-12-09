@@ -182,7 +182,7 @@ private fun LayoutSection() = Section(Res.string.desktop_layout) {
     ) { Settings.playerDockEnabled = it }
     SwitchRow(
         "Open the island on hover",
-        "Off (default): a click on the dot opens it. Either way it folds the moment the pointer leaves, and needs a click while another app is in front.",
+        "On (default): pointing at the dot opens it. Off: a click opens it. Either way it folds the moment the pointer leaves.",
         Settings.islandHoverOpen
     ) { Settings.islandHoverOpen = it }
     SwitchRow(

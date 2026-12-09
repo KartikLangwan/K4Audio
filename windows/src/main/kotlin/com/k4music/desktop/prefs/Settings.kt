@@ -257,7 +257,7 @@ object Settings : SettingsStore({ AppPaths.settings }) {
     /** Shows the music island (now-playing pill) at the top centre of the window. */
     var playerDockEnabled by boolean(true)
     /** The island opens when the pointer rests on it; by default only a click on the dot opens it. */
-    var islandHoverOpen by boolean(false)
+    var islandHoverOpen by boolean(true)
     /** Optional: the island hides itself while a full-screen app (a game, a video) is in front. */
     var islandHideFullscreen by boolean(false)
 

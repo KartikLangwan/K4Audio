@@ -81,7 +81,7 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.17.0")
     implementation(libs.okhttp)
     implementation(libs.ktor.http)
-    implementation("org.json:json:20250517")
+    implementation("org.json:json:20260719")
     implementation("net.jthink:jaudiotagger:3.0.1")
     implementation("androidx.room:room-runtime:${libs.versions.room.get()}")
     implementation("androidx.sqlite:sqlite-bundled:2.6.2")

@@ -28,7 +28,7 @@ Downloads are in this repository's [**Releases**](https://github.com/KartikLangw
 | **File** | [K4Audio-v2.14.27-RELEASE.apk](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.27/K4Audio-v2.14.27-RELEASE.apk) | [K4Audio-Setup-2.14.27.exe](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.27/K4Audio-Setup-2.14.27.exe) |
 | **Requires** | Android 7.0+, 64-bit ARM (arm64-v8a) | Windows 10 / 11, 64-bit |
 | **Size** | 26.4 MB | 116.2 MB |
-| **SHA-256** | `20F2F3F78751F6A1A2468D2D64A400FE1862DDE55D2F69C8EFBA831F8532A064` | `8D85C6BEB26E4337762DB9E579A608A9FD7F0829009CBE98B8CDBAD71816B6CC` |
+| **SHA-256** | `5265969A5380AC2BD1F866169CEFA6A908E4D63336936D6C580473B8EB66694E` | `022146A591B6334F9D44CD581EC21201F79D64004F11F07F1A45574175E36A93` |
 
 Android and Windows always share one version number: both are 2.14.27. Install the file over your current app; your library, likes, downloads and history stay. The Windows installer was re-issued under the same number, so if you already have Windows 2.14.27, download it and install it again. Libraries backed up from 2.14.26 need 2.14.26 or newer to restore.
 
@@ -40,15 +40,15 @@ Android and Windows always share one version number: both are 2.14.27. Install t
 
 - **Android:** an A-B loop in the player (tap A, tap B, tap again to clear), cover fallbacks, a steadier shutdown of the player service, notifications that alert once, and safer JioSaavn stream links.
 
-- **Re-issued on 2026-12-09:** this installer replaces the first 2.14.27 build under the same number. If you already have 2.14.27, run the installer again: it isn't offered as an update, and your library stays.
+- **Re-issued on 2026-12-10:** this installer replaces the first 2.14.27 build under the same number. If you already have 2.14.27, run the installer again: it isn't offered as an update, and your library stays.
 - **GPU drawing by default:** the app draws with the graphics card and switches to the CPU automatically if needed. To turn it off, use Settings → Appearance → Performance → Hardware acceleration, or start the app with `--software`.
-- **Music island:** a dot at the top of the screen. Click it for the song, controls, progress and lyrics. It folds away when the pointer leaves.
+- **Music island:** a capsule at the top middle of the screen. Point at it for the song, controls, progress and lyrics. It folds away when the pointer leaves.
 - **Windows media session:** the volume flyout, media keys and now-playing apps show the title, artist, cover and timeline.
 - **New look:** liquid-glass panels, rounded covers and a redesigned full player.
 - **Colour schemes:** 11 built-in colour schemes, plus import of Spicetify `color.ini` files.
 - **Your look, your way:** settings for typeface, interface size, corner roundness, glass strength, compact rows and a custom accent.
 - **Keyboard shortcuts:** Left/Right seek, Up/Down volume, M mute, S shuffle, R repeat, L like, and B for A-B loop.
-- **Lighter music island:** it draws once per frame instead of twice, has no memory leak, and is easier to click.
+- **Music island fixed:** it starts reliably again, opens on hover over a larger capsule, draws once per frame instead of twice and has no memory leak.
 - **Fixed:** the app no longer crashes when the audio engine fails to start, likes no longer need two clicks, the colour no longer flashes between songs, and interrupted downloads resume.
 - **Playback no longer waits forever** when only YouTube is unreachable.
 - **Partly downloaded songs** are never cached as complete.
@@ -118,7 +118,7 @@ Every fix and how it was verified: [AUDIT.md](docs/AUDIT.md), [AUDIT-2026-10-24.
 - ⌨️ Media keys and Bluetooth headphone buttons work in the background; Previous / Play-Pause / Next under the taskbar thumbnail
 - 💬 Discord status: *Playing K4 Audio* with the song and cover, and an icon next to your name in voice channels
 - 🪟 Resizable, hideable panels, navigation left or bottom, full screen (F11), system tray
-- 🏝️ **Music island:** a dot at the top of the screen. Click it for the song, controls, progress and lyrics; it folds away when the pointer leaves
+- 🏝️ **Music island:** a capsule at the top middle of the screen. Point at it for the song, controls, progress and lyrics; it folds away when the pointer leaves
 - 🎛️ **Windows media session:** the volume flyout, media keys and now-playing apps show the title, artist, cover and timeline
 - 🎨 **Colour schemes:** 11 built-in schemes, or import a Spicetify `color.ini`
 - ⌨️ **Keyboard shortcuts:** Left/Right seek, Up/Down volume, M mute, S shuffle, R repeat, L like, B for A-B loop

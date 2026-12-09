@@ -92,8 +92,8 @@ private val CardH = 130.dp
 private val LyricsW = 280.dp
 private val IdleW = 300.dp
 private val IdleH = 68.dp
-private val DotW = 44.dp
-private val DotH = 10.dp
+private val DotW = 64.dp
+private val DotH = 16.dp
 private val Margin = 24.dp
 private val DotMargin = 8.dp
 private val TopGap = 6.dp
@@ -169,6 +169,9 @@ private class IslandHost(player: PlayerController, onOpenPlayer: () -> Unit) {
         setBounds(bounds.x + (bounds.width - this@IslandHost.width) / 2, bounds.y, this@IslandHost.width, this@IslandHost.height)
     }
 
+    /** Whether pointing at the dot opens it (a setting). Declared before the scene: the scene composes as soon as it is made. */
+    private var hoverOpens by androidx.compose.runtime.mutableStateOf(Settings.islandHoverOpen)
+
     private val scene = androidx.compose.ui.ImageComposeScene(pxW, pxH, Density(scale.toFloat()), coroutineContext = kotlinx.coroutines.Dispatchers.Swing) {
         K4Theme(dark = true, transparent = true) {
             CompositionLocalProvider(LocalPlayer provides player, LocalWindowActive provides true) {
@@ -188,8 +191,6 @@ private class IslandHost(player: PlayerController, onOpenPlayer: () -> Unit) {
     private val info = com.sun.jna.Memory(44).apply {
         clear(); setInt(0, 40); setInt(4, pxW); setInt(8, -pxH); setShort(12, 1); setShort(14, 32) // top-down 32-bit
     }
-    /** What is in front decides how the island behaves: normal, click-only (another app has focus) or hidden (a full-screen app). */
-    private var hoverOpens by androidx.compose.runtime.mutableStateOf(true)
     private var hidden = false
     private var polls = 0
     private val ownPid = ProcessHandle.current().pid().toInt()
@@ -203,7 +204,6 @@ private class IslandHost(player: PlayerController, onOpenPlayer: () -> Unit) {
     private fun followForeground() {
         runCatching {
             val front = user32.GetForegroundWindow()
-            var normal = true
             var fullScreen = false
             if (front != null) {
                 val pid = com.sun.jna.ptr.IntByReference()
@@ -211,7 +211,7 @@ private class IslandHost(player: PlayerController, onOpenPlayer: () -> Unit) {
                 val name = String(classText, 0, user32.GetClassNameW(front, classText, classText.size).coerceAtLeast(0))
                 val desktop = name == "Progman" || name == "WorkerW" || name == "Shell_TrayWnd" || name == "Shell_SecondaryTrayWnd"
                 if (pid.value != ownPid && !desktop) {
-                    normal = false
+                    // another app is in front: only a full-screen one matters
                     if (user32.GetWindowRect(front, rect)) {
                         val b = screen.bounds
                         fullScreen = rect.getInt(0) <= (b.x * scale).toInt() + 1 && rect.getInt(4) <= (b.y * scale).toInt() + 1 &&
@@ -219,7 +219,7 @@ private class IslandHost(player: PlayerController, onOpenPlayer: () -> Unit) {
                     }
                 }
             }
-            hoverOpens = Settings.islandHoverOpen && normal
+            hoverOpens = Settings.islandHoverOpen
             val hide = fullScreen && Settings.islandHideFullscreen
             if (hide != hidden) {
                 hidden = hide
@@ -326,7 +326,7 @@ internal fun IslandRoot(
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
 
-    // A click on the dot opens it; it stays open while the pointer is on it and folds the instant the pointer leaves.
+    // Pointing at the dot (if the setting is on) or a click opens it; it folds the instant the pointer leaves.
     LaunchedEffect(hovered, hoverOpens, expanded) {
         if (pinned) return@LaunchedEffect
         if (hovered && (hoverOpens || expanded)) expanded = true else expanded = false

@@ -257,12 +257,13 @@ dependencies {
 
     // K4 merge: JioSaavn search/resolve + crash-safe downloader use OkHttp.
     implementation(libs.okhttp)
+    implementation("com.google.guava:guava:33.7.2-android") // newer than the copy other libraries pull in (security fix)
 
     implementation(libs.room)
     ksp(libs.room.compiler)
 
     testImplementation(libs.junit)
-    testImplementation("org.json:json:20250517") // the real org.json: the Android stub returns nothing in unit tests
+    testImplementation("org.json:json:20260719") // the real org.json: the Android stub returns nothing in unit tests
 
     implementation(projects.providers.github)
     implementation(projects.providers.common)

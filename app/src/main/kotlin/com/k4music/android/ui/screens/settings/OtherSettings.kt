@@ -10,7 +10,6 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,7 +51,6 @@ import com.k4music.android.ui.screens.logsRoute
 import com.k4music.android.utils.findActivity
 import com.k4music.android.utils.intent
 import com.k4music.android.utils.isIgnoringBatteryOptimizations
-import com.k4music.android.utils.smoothScrollToBottom
 import com.k4music.android.utils.toast
 import com.k4music.core.ui.utils.isAtLeastAndroid12
 import com.k4music.core.ui.utils.isAtLeastAndroid6
@@ -74,7 +72,6 @@ fun OtherSettings() {
     val uriHandler = LocalUriHandler.current
 
     val scrollState = rememberScrollState()
-    val coroutineScope = rememberCoroutineScope()
 
     var isAndroidAutoEnabled by remember {
         val component = ComponentName(context, PlayerMediaBrowserService::class.java)
@@ -113,19 +110,45 @@ fun OtherSettings() {
         title = stringResource(R.string.other),
         scrollState = scrollState
     ) {
-        SettingsGroup(title = stringResource(R.string.android_auto)) {
+        SettingsGroup(
+            title = stringResource(R.string.library),
+            groupKey = "other_library"
+        ) {
+            SettingsEntryGroupText(title = stringResource(R.string.playlists))
             SwitchSettingsEntry(
-                title = stringResource(R.string.android_auto),
-                text = stringResource(R.string.android_auto_description),
-                isChecked = isAndroidAutoEnabled,
-                onCheckedChange = { isAndroidAutoEnabled = it }
+                title = stringResource(R.string.auto_sync_playlists),
+                text = stringResource(R.string.auto_sync_playlists_description),
+                isChecked = DataPreferences.autoSyncPlaylists,
+                onCheckedChange = { DataPreferences.autoSyncPlaylists = it }
+            )
+            SettingsEntryGroupText(title = stringResource(R.string.built_in_playlists))
+            IntSettingsEntry(
+                title = stringResource(R.string.top_list_length),
+                text = stringResource(R.string.top_list_length_description),
+                currentValue = DataPreferences.topListLength,
+                setValue = { DataPreferences.topListLength = it },
+                defaultValue = 10,
+                range = 1..500
+            )
+            SettingsEntryGroupText(title = stringResource(R.string.quick_picks))
+            EnumValueSelectorSettingsEntry(
+                title = stringResource(R.string.quick_picks_source),
+                selectedValue = DataPreferences.quickPicksSource,
+                onValueSelect = { DataPreferences.quickPicksSource = it },
+                valueText = { it.displayName() }
             )
 
-            AnimatedVisibility(visible = isAndroidAutoEnabled) {
-                SettingsDescription(text = stringResource(R.string.android_auto_warning))
-            }
+            SwitchSettingsEntry(
+                title = stringResource(R.string.quick_picks_cache),
+                text = stringResource(R.string.quick_picks_cache_description),
+                isChecked = DataPreferences.shouldCacheQuickPicks,
+                onCheckedChange = { DataPreferences.shouldCacheQuickPicks = it }
+            )
         }
-        SettingsGroup(title = stringResource(R.string.search_history)) {
+        SettingsGroup(
+            title = stringResource(R.string.settings_t4_privacy),
+            groupKey = "other_privacy"
+        ) {
             SwitchSettingsEntry(
                 title = stringResource(R.string.pause_search_history),
                 text = stringResource(R.string.pause_search_history_description),
@@ -146,40 +169,13 @@ fun OtherSettings() {
                 )
             }
         }
-        SettingsGroup(title = stringResource(R.string.playlists)) {
-            SwitchSettingsEntry(
-                title = stringResource(R.string.auto_sync_playlists),
-                text = stringResource(R.string.auto_sync_playlists_description),
-                isChecked = DataPreferences.autoSyncPlaylists,
-                onCheckedChange = { DataPreferences.autoSyncPlaylists = it }
-            )
-        }
-        SettingsGroup(title = stringResource(R.string.built_in_playlists)) {
-            IntSettingsEntry(
-                title = stringResource(R.string.top_list_length),
-                text = stringResource(R.string.top_list_length_description),
-                currentValue = DataPreferences.topListLength,
-                setValue = { DataPreferences.topListLength = it },
-                defaultValue = 10,
-                range = 1..500
-            )
-        }
-        SettingsGroup(title = stringResource(R.string.quick_picks)) {
-            EnumValueSelectorSettingsEntry(
-                title = stringResource(R.string.quick_picks_source),
-                selectedValue = DataPreferences.quickPicksSource,
-                onValueSelect = { DataPreferences.quickPicksSource = it },
-                valueText = { it.displayName() }
-            )
-
-            SwitchSettingsEntry(
-                title = stringResource(R.string.quick_picks_cache),
-                text = stringResource(R.string.quick_picks_cache_description),
-                isChecked = DataPreferences.shouldCacheQuickPicks,
-                onCheckedChange = { DataPreferences.shouldCacheQuickPicks = it }
-            )
-        }
-        SettingsGroup(title = stringResource(R.string.dynamic_thumbnails)) {
+        SettingsGroup(
+            title = stringResource(R.string.settings_advanced_title),
+            description = stringResource(R.string.settings_advanced_description),
+            groupKey = "other_advanced",
+            collapsible = true
+        ) {
+            SettingsEntryGroupText(title = stringResource(R.string.dynamic_thumbnails))
             var selectingThumbnailSize by remember { mutableStateOf(false) }
             SettingsEntry(
                 title = stringResource(R.string.max_dynamic_thumbnail_size),
@@ -203,8 +199,7 @@ fun OtherSettings() {
                     steps = 58
                 )
             }
-        }
-        SettingsGroup(title = stringResource(R.string.service_lifetime)) {
+            SettingsEntryGroupText(title = stringResource(R.string.service_lifetime))
             AnimatedVisibility(visible = !isIgnoringBatteryOptimizations) {
                 SettingsDescription(
                     text = stringResource(R.string.service_lifetime_warning),
@@ -259,117 +254,110 @@ fun OtherSettings() {
             )
 
             SettingsDescription(text = stringResource(R.string.service_lifetime_report_issue))
-        }
+            SettingsEntryGroupText(title = stringResource(R.string.android_auto))
+            SwitchSettingsEntry(
+                title = stringResource(R.string.android_auto),
+                text = stringResource(R.string.android_auto_description),
+                isChecked = isAndroidAutoEnabled,
+                onCheckedChange = { isAndroidAutoEnabled = it }
+            )
 
-        var showTroubleshoot by rememberSaveable { mutableStateOf(false) }
-
-        AnimatedContent(showTroubleshoot, label = "") { show ->
-            if (show) SettingsGroup(
-                title = stringResource(R.string.troubleshooting),
-                description = stringResource(R.string.troubleshooting_warning),
+            AnimatedVisibility(visible = isAndroidAutoEnabled) {
+                SettingsDescription(text = stringResource(R.string.android_auto_warning))
+            }
+            SettingsEntryGroupText(title = stringResource(R.string.troubleshooting))
+            SettingsDescription(
+                text = stringResource(R.string.troubleshooting_warning),
                 important = true
-            ) {
-                val troubleshootScope = rememberCoroutineScope()
-                var reloading by rememberSaveable { mutableStateOf(false) }
-                var upgrading by rememberSaveable { mutableStateOf(false) }
+            )
 
-                SecondaryTextButton(
-                    text = stringResource(R.string.upgrade_yt_dlp),
-                    onClick = {
-                        upgrading = true
-                        context.toast(R.string.please_wait)
-                        val job = troubleshootScope.launch {
-                            val success = runCatching {
-                                withContext(Dispatchers.IO) {
-                                    Dependencies.upgradeYoutubeDl()
-                                }
-                            }.also { it.exceptionOrNull()?.printStackTrace() }.getOrNull()
+            val troubleshootScope = rememberCoroutineScope()
+            var reloading by rememberSaveable { mutableStateOf(false) }
+            var upgrading by rememberSaveable { mutableStateOf(false) }
 
-                            withContext(Dispatchers.Main) {
-                                if (success == true) {
-                                    context.toast("yt-dlp updated. Please restart K4 Audio to apply.")
-                                } else {
-                                    context.toast(R.string.yt_dlp_fail)
-                                }
-                            }
-                        }
-                        job.invokeOnCompletion { upgrading = false }
-                    },
-                    enabled = !reloading && !upgrading,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp)
-                        .padding(horizontal = 16.dp)
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                SecondaryTextButton(
-                    text = stringResource(R.string.reload_app_internals),
-                    onClick = {
-                        if (!reloading) troubleshootScope.launch {
-                            reloading = true
-                            with(context) {
-                                stopService(intent<PrecacheService>())
-                            }
-                            binder?.restartForegroundOrStop()
-                            DatabaseDependency.reload()
-                            reloading = false
-                        }
-                    },
-                    enabled = !reloading,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp)
-                        .padding(horizontal = 16.dp)
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                SecondaryTextButton(
-                    text = stringResource(R.string.kill_app),
-                    onClick = {
-                        binder?.stopRadio()
-                        binder?.invincible = false
-                        context.findActivity().finishAndRemoveTask()
-                        binder?.restartForegroundOrStop()
-                        troubleshootScope.launch {
-                            delay(500L.milliseconds)
-                            Handler(Looper.getMainLooper()).postAtFrontOfQueue { exitProcess(0) }
-                        }
-                    },
-                    enabled = !reloading,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp)
-                        .padding(horizontal = 16.dp)
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                SecondaryTextButton(
-                    text = stringResource(R.string.show_logs),
-                    onClick = {
-                        logsRoute.global()
-                    },
-                    enabled = !reloading,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp)
-                        .padding(horizontal = 16.dp)
-                )
-            } else SecondaryTextButton(
-                text = stringResource(R.string.show_troubleshoot_section),
+            SecondaryTextButton(
+                text = stringResource(R.string.upgrade_yt_dlp),
                 onClick = {
-                    coroutineScope.launch {
-                        delay(500.milliseconds)
-                        scrollState.smoothScrollToBottom()
+                    upgrading = true
+                    context.toast(R.string.please_wait)
+                    val job = troubleshootScope.launch {
+                        val success = runCatching {
+                            withContext(Dispatchers.IO) {
+                                Dependencies.upgradeYoutubeDl()
+                            }
+                        }.also { it.exceptionOrNull()?.printStackTrace() }.getOrNull()
+
+                        withContext(Dispatchers.Main) {
+                            if (success == true) {
+                                context.toast("yt-dlp updated. Please restart K4 Audio to apply.")
+                            } else {
+                                context.toast(R.string.yt_dlp_fail)
+                            }
+                        }
                     }
-                    showTroubleshoot = true
+                    job.invokeOnCompletion { upgrading = false }
                 },
+                enabled = !reloading && !upgrading,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, bottom = 16.dp)
+                    .padding(start = 16.dp)
+                    .padding(horizontal = 16.dp)
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            SecondaryTextButton(
+                text = stringResource(R.string.reload_app_internals),
+                onClick = {
+                    if (!reloading) troubleshootScope.launch {
+                        reloading = true
+                        with(context) {
+                            stopService(intent<PrecacheService>())
+                        }
+                        binder?.restartForegroundOrStop()
+                        DatabaseDependency.reload()
+                        reloading = false
+                    }
+                },
+                enabled = !reloading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp)
+                    .padding(horizontal = 16.dp)
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            SecondaryTextButton(
+                text = stringResource(R.string.kill_app),
+                onClick = {
+                    binder?.stopRadio()
+                    binder?.invincible = false
+                    context.findActivity().finishAndRemoveTask()
+                    binder?.restartForegroundOrStop()
+                    troubleshootScope.launch {
+                        delay(500L.milliseconds)
+                        Handler(Looper.getMainLooper()).postAtFrontOfQueue { exitProcess(0) }
+                    }
+                },
+                enabled = !reloading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp)
+                    .padding(horizontal = 16.dp)
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            SecondaryTextButton(
+                text = stringResource(R.string.show_logs),
+                onClick = {
+                    logsRoute.global()
+                },
+                enabled = !reloading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp)
                     .padding(horizontal = 16.dp)
             )
         }

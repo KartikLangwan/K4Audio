@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
@@ -61,6 +62,8 @@ import com.k4music.android.preferences.PlayerPreferences
 import com.k4music.android.service.PlayerService
 import com.k4music.android.utils.formatAsDuration
 import com.k4music.android.utils.playbackFraction
+import com.k4music.android.ui.theme.K4Motion
+import com.k4music.android.ui.theme.LocalReduceMotion
 import com.k4music.android.utils.semiBold
 import com.k4music.core.ui.LocalAppearance
 import com.k4music.core.ui.utils.roundedShape
@@ -185,13 +188,20 @@ private fun ClassicSeekBarBody(
     scrubberColor: Color = color,
     drawSteps: Boolean = false
 ) = Column {
+    val reduced = LocalReduceMotion.current
     val transition = updateTransition(
         targetState = isDragging,
         label = null
     )
 
-    val currentBarHeight by transition.animateDp(label = "") { if (it) scrubberRadius else barHeight }
-    val currentScrubberRadius by transition.animateDp(label = "") { if (it) 0.dp else scrubberRadius }
+    val currentBarHeight by transition.animateDp(
+        label = "",
+        transitionSpec = { if (reduced) snap() else tween(K4Motion.fast) }
+    ) { if (it) scrubberRadius else barHeight }
+    val currentScrubberRadius by transition.animateDp(
+        label = "",
+        transitionSpec = { if (reduced) snap() else tween(K4Motion.fast) }
+    ) { if (it) 0.dp else scrubberRadius }
 
     Box(
         modifier = modifier
@@ -266,16 +276,26 @@ private fun WavySeekBarBody(
     isActive: Boolean = true,
     scrubberRadius: Dp = 6.dp
 ) = Column {
+    val reduced = LocalReduceMotion.current
     val transition = updateTransition(
         targetState = isDragging,
         label = null
     )
 
-    val currentAmplitude by transition.animateDp(label = "") { if (it || !isActive) 0.dp else 2.dp }
-    val currentScrubberHeight by transition.animateDp(label = "") { if (it) 20.dp else 15.dp }
+    val currentAmplitude by transition.animateDp(
+        label = "",
+        transitionSpec = { if (reduced) snap() else tween(K4Motion.fast) }
+    ) { if (it || !isActive) 0.dp else 2.dp }
+    val currentScrubberHeight by transition.animateDp(
+        label = "",
+        transitionSpec = { if (reduced) snap() else tween(K4Motion.fast) }
+    ) { if (it) 20.dp else 15.dp }
 
     val fraction = playbackFraction(position - range.start, range.endInclusive - range.start)
-    val progress by rememberInfiniteTransition(label = "").animateFloat(
+    // No infinite transition when inactive (wave is flat anyway) or with reduce motion:
+    // a static phase keeps the wave drawn without per-frame invalidation.
+    val progress by if (reduced || !isActive) remember { mutableStateOf(0f) }
+    else rememberInfiniteTransition(label = "").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(2000, easing = LinearEasing)),
@@ -447,11 +467,15 @@ private fun Duration(
     position: Long,
     duration: Long,
     show: Boolean
-) = AnimatedVisibility(
-    visible = show,
-    enter = fadeIn() + expandVertically { -it },
-    exit = fadeOut() + shrinkVertically { -it }
 ) {
+    val reduced = LocalReduceMotion.current
+    AnimatedVisibility(
+        visible = show,
+        enter = fadeIn(K4Motion.spec(reduced)) +
+            expandVertically(if (reduced) snap() else tween(K4Motion.base)) { -it },
+        exit = fadeOut(K4Motion.spec(reduced)) +
+            shrinkVertically(if (reduced) snap() else tween(K4Motion.base)) { -it }
+    ) {
     val typography = LocalAppearance.current.typography
     val knownDuration = duration > 0
     val safePosition = if (knownDuration) position.coerceIn(0L, duration) else position.coerceAtLeast(0L)
@@ -481,6 +505,7 @@ private fun Duration(
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
     }
 }
 

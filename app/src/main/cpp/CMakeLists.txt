@@ -8,10 +8,19 @@ set(QUICKJS_CACHE_DIR ${CMAKE_SOURCE_DIR}/.quickjs_cache)
 file(MAKE_DIRECTORY ${QUICKJS_CACHE_DIR})
 
 set(QUICKJS_ZIP ${QUICKJS_CACHE_DIR}/quickjs-${QUICKJS_VERSION}.zip)
+# Verified 2026-12-13 against bellard.org over TLS; re-verify when QUICKJS_VERSION changes.
+set(QUICKJS_SHA256 "996c6b5018fc955ad4d06426d0e9cb713685a00c825aa5c0418bd53f7df8b0b4")
 
+if (EXISTS ${QUICKJS_ZIP})
+    file(SHA256 ${QUICKJS_ZIP} CACHED_SHA256)
+    if (NOT CACHED_SHA256 STREQUAL QUICKJS_SHA256)
+        message(WARNING "Cached QuickJS archive hash mismatch, re-downloading")
+        file(REMOVE ${QUICKJS_ZIP})
+    endif ()
+endif ()
 if (NOT EXISTS ${QUICKJS_ZIP})
     message(STATUS "Downloading QuickJS ${QUICKJS_VERSION} ...")
-    file(DOWNLOAD ${QUICKJS_URL} ${QUICKJS_ZIP} SHOW_PROGRESS)
+    file(DOWNLOAD ${QUICKJS_URL} ${QUICKJS_ZIP} SHOW_PROGRESS EXPECTED_HASH SHA256=${QUICKJS_SHA256})
 else ()
     message(STATUS "Using cached QuickJS archive: ${QUICKJS_ZIP}")
 endif ()
@@ -25,7 +34,11 @@ if (NOT EXISTS ${SRC_DIR}/quickjs.c)
     execute_process(
             COMMAND ${CMAKE_COMMAND} -E tar xzf ${QUICKJS_ZIP}
             WORKING_DIRECTORY ${SRC_EXTRACT_DIR}
+            RESULT_VARIABLE TAR_RESULT
     )
+    if (NOT TAR_RESULT EQUAL 0)
+        message(FATAL_ERROR "Extracting QuickJS archive failed (${TAR_RESULT})")
+    endif ()
 endif ()
 
 file(COPY ${CMAKE_SOURCE_DIR}/repl.c DESTINATION ${SRC_DIR} NO_SOURCE_PERMISSIONS)

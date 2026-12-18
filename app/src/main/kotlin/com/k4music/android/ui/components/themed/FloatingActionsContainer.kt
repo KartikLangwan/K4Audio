@@ -2,6 +2,7 @@ package com.k4music.android.ui.components.themed
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.slideInVertically
@@ -23,6 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.k4music.android.LocalPlayerAwareWindowInsets
+import com.k4music.android.ui.theme.K4Motion
+import com.k4music.android.ui.theme.LocalReduceMotion
 import com.k4music.app.R
 import com.k4music.android.utils.ScrollingInfo
 import com.k4music.android.utils.scrollingInfo
@@ -117,6 +120,7 @@ private fun BoxScope.FloatingActions(
                 .asPaddingValues()
         )
 ) {
+    val reduced = LocalReduceMotion.current
     val transition = updateTransition(state, "")
     val bottomPaddingValues = insets.only(WindowInsetsSides.Bottom).asPaddingValues()
     val coroutineScope = rememberCoroutineScope()
@@ -124,8 +128,8 @@ private fun BoxScope.FloatingActions(
     onScrollToTop?.let {
         transition.AnimatedVisibility(
             visible = { it != null && it.isScrollingDown == reverse && it.isFar },
-            enter = slideInVertically(tween(500, if (icon == null) 0 else 100)) { it },
-            exit = slideOutVertically(tween(500, 0)) { it }
+            enter = slideInVertically(if (reduced) snap() else tween(K4Motion.slow, if (icon == null) 0 else 100)) { it },
+            exit = slideOutVertically(if (reduced) snap() else tween(K4Motion.slow, 0)) { it }
         ) {
             SecondaryButton(
                 onClick = {
@@ -144,11 +148,11 @@ private fun BoxScope.FloatingActions(
             transition.AnimatedVisibility(
                 visible = { it?.isScrollingDown == false },
                 enter = slideInVertically(
-                    animationSpec = tween(durationMillis = 500, delayMillis = 0),
+                    animationSpec = if (reduced) snap() else tween(durationMillis = K4Motion.slow, delayMillis = 0),
                     initialOffsetY = { it }
                 ),
                 exit = slideOutVertically(
-                    animationSpec = tween(durationMillis = 500, delayMillis = 100),
+                    animationSpec = if (reduced) snap() else tween(durationMillis = K4Motion.slow, delayMillis = 100),
                     targetOffsetY = { it }
                 )
             ) {

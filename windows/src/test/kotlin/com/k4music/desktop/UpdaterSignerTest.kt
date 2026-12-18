@@ -2,12 +2,12 @@ package com.k4music.desktop
 
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 
 class UpdaterSignerTest {
     @Test
-    fun signedFileHasSignerAndAlteredOrUnsignedHasNone() = runBlocking {
+    fun signedFileHasSignerAndMalformedFileIsRejected() = runBlocking {
         val windows = java.io.File(System.getenv("SystemRoot") ?: "C:/Windows")
         if (!windows.isDirectory) return@runBlocking // not Windows
         // Which binaries carry an Authenticode signature differs between PCs and CI images: one of these must.
@@ -20,6 +20,7 @@ class UpdaterSignerTest {
         val signed = candidates.firstNotNullOfOrNull { Updater.signer(it) }
         if (System.getenv("CI") == null) assertNotNull(signed) // a CI image may ship only catalog-signed files
         val plain = java.io.File.createTempFile("unsigned-", ".exe").apply { writeText("MZ not a real exe"); deleteOnExit() }
-        assertNull(Updater.signer(plain))
+        assertFailsWith<IllegalStateException> { Updater.signer(plain) }
+        Unit
     }
 }

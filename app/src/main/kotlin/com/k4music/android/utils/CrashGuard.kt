@@ -1,6 +1,7 @@
 package com.k4music.android.utils
 
 import android.util.Log
+import com.k4music.core.data.utils.redactedStackTrace
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -29,12 +30,12 @@ object CrashGuard {
 
     private val handler = Thread.UncaughtExceptionHandler { thread, error ->
         runCatching { directory?.let { record(it, thread.name, error) } }
-            .onFailure { it.printStackTrace() }
+            .onFailure { failure -> Log.e(TAG, "Crash record failed\n${failure.redactedStackTrace()}") }
 
         val delegate = previous
         if (delegate != null) delegate.uncaughtException(thread, error)
         else {
-            Log.e(TAG, "Uncaught crash on ${thread.name}", error)
+            Log.e(TAG, "Uncaught crash on ${thread.name}\n${error.redactedStackTrace()}")
             android.os.Process.killProcess(android.os.Process.myPid())
         }
     }
@@ -69,7 +70,7 @@ object CrashGuard {
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         val entry = buildString {
             append("---- ").append(stamp).append(" on ").append(threadName).append(" ----\n")
-            append(error.stackTraceToString().take(8_000)).append('\n')
+            append(error.redactedStackTrace().take(8_000)).append('\n')
         }
 
         val file = File(filesDir, FILE_NAME)

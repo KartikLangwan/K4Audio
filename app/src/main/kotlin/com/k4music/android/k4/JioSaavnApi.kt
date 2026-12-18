@@ -2,6 +2,7 @@ package com.k4music.android.k4
 
 import android.util.Base64
 import android.util.Log
+import com.k4music.core.data.utils.redactedStackTrace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
@@ -136,14 +137,15 @@ class JioSaavnApi(client: OkHttpClient? = null) {
                     title = title,
                     artist = artist,
                     album = album,
-                    durationMs = durSec * 1000L,
+                    // External JSON: a negative or absurd duration is unknown (0), never wrapped.
+                    durationMs = if (durSec in 0..Long.MAX_VALUE / 1000) durSec * 1000L else 0L,
                     contentUri = stream,
                     artworkUri = image.takeIf { it.isNotBlank() }
                 )
             }
             rankOnlineResults(q, out)
         } catch (e: Exception) {
-            Log.w(TAG, "parse error: ${e.message}")
+            Log.w(TAG, "Catalogue parse failed (${e.javaClass.simpleName})\n${e.redactedStackTrace()}")
             emptyList()
         }
     }

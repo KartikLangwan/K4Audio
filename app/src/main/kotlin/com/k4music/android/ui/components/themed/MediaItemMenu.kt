@@ -7,7 +7,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.Companion.Left
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.Companion.Right
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandIn
 import androidx.compose.animation.fadeIn
@@ -69,6 +69,8 @@ import com.k4music.android.ui.items.SongItem
 import com.k4music.android.ui.screens.albumRoute
 import com.k4music.android.ui.screens.artistRoute
 import com.k4music.android.ui.screens.home.HideSongDialog
+import com.k4music.android.ui.theme.K4Motion
+import com.k4music.android.ui.theme.LocalReduceMotion
 import com.k4music.android.utils.addNext
 import com.k4music.android.utils.asMediaItem
 import com.k4music.android.utils.enqueue
@@ -594,9 +596,12 @@ fun MediaItemMenu(
 
                 val stopAfterSong = {
                     runCatching {
-                        binder?.startSleepTimer(
-                            binder.player.duration - binder.player.contentPosition
-                        )
+                        // duration is C.TIME_UNSET (Long.MIN_VALUE) until metadata loads:
+                        // subtracting the position would overflow into an instant-fire delay.
+                        val player = binder?.player
+                        val durationMs = player?.duration ?: 0L
+                        val remaining = if (durationMs > 0) durationMs - (player?.contentPosition ?: 0L) else 0L
+                        if (remaining > 0) binder?.startSleepTimer(remaining)
                     }
                     isShowingSleepTimerDialog = false
                 }
@@ -709,11 +714,14 @@ fun MediaItemMenu(
                     onClick = { isShowingSleepTimerDialog = true },
                     onLongClick = stopAfterSong,
                     trailingContent = {
+                        val reduced = LocalReduceMotion.current
                         AnimatedVisibility(
                             visible = sleepTimerMillisLeft != 0L,
                             label = "",
-                            enter = fadeIn() + expandIn(),
-                            exit = fadeOut() + shrinkOut()
+                            enter = fadeIn(K4Motion.spec(reduced)) +
+                                expandIn(if (reduced) snap() else tween(K4Motion.base)),
+                            exit = fadeOut(K4Motion.spec(reduced)) +
+                                shrinkOut(if (reduced) snap() else tween(K4Motion.base))
                         ) {
                             BasicText(
                                 text = stringResource(
@@ -727,7 +735,6 @@ fun MediaItemMenu(
                                         shape = 16.dp.roundedShape
                                     )
                                     .padding(horizontal = 16.dp, vertical = 8.dp)
-                                    .animateContentSize()
                             )
                         }
                     }

@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.InetSocketAddress
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -75,6 +76,74 @@ class CopyStreamTest {
                 }
             }
             assertEquals(PIECE_BYTES, output.size().toLong())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test fun `a partial response must start where the requested range starts`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val body = ByteArray(16) { it.toByte() }
+            exchange.responseHeaders.add("Content-Range", "bytes 8-23/64")
+            exchange.sendResponseHeaders(206, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val http = OkHttpClient()
+            val request = Request.Builder().url("http://127.0.0.1:${server.address.port}/")
+                .header("Range", "bytes=0-31").build()
+            val output = ByteArrayOutputStream()
+            assertFailsWith<StreamRefusedException> {
+                http.newCall(request).execute().use { first -> runBlocking { copyStream(http, request, first, output) } }
+            }
+            assertEquals(0, output.size())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test fun `a partial response body must match its Content-Range length`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val body = ByteArray(512)
+            exchange.responseHeaders.add("Content-Range", "bytes 0-1023/2048")
+            exchange.sendResponseHeaders(206, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val http = OkHttpClient()
+            val request = Request.Builder().url("http://127.0.0.1:${server.address.port}/")
+                .header("Range", "bytes=0-1023").build()
+            val output = ByteArrayOutputStream()
+            assertFailsWith<StreamRefusedException> {
+                http.newCall(request).execute().use { first -> runBlocking { copyStream(http, request, first, output) } }
+            }
+            assertEquals(0, output.size())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test fun `a body without a length header still obeys the cache byte limit`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            exchange.sendResponseHeaders(200, 0)
+            exchange.responseBody.use { it.write(byteArrayOf(1, 2, 3)) }
+        }
+        server.start()
+        try {
+            val http = OkHttpClient()
+            val request = Request.Builder().url("http://127.0.0.1:${server.address.port}/").build()
+            val output = ByteArrayOutputStream()
+            assertFailsWith<IOException> {
+                http.newCall(request).execute().use { first ->
+                    runBlocking { copyStream(http, request, first, output, maxBytes = 2) }
+                }
+            }
+            assertEquals(0, output.size())
         } finally {
             server.stop(0)
         }

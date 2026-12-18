@@ -74,7 +74,8 @@ abstract class InvincibleService : Service() {
 
                 Intent.ACTION_SCREEN_OFF -> {
                     handler.removeCallbacks(this)
-                    startForeground()
+                    // Same battery gate as run(): an ungated start just fails and stops the service.
+                    if (isAllowedToStartForegroundServices) startForeground()
                 }
             }
         }

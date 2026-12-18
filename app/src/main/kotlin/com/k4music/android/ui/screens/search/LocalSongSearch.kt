@@ -14,6 +14,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -27,6 +29,7 @@ import com.k4music.android.LocalPlayerServiceBinder
 import com.k4music.app.R
 import com.k4music.android.models.Song
 import com.k4music.android.ui.components.LocalMenuState
+import com.k4music.android.ui.components.MusicEmptyState
 import com.k4music.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import com.k4music.android.ui.components.themed.Header
 import com.k4music.android.ui.components.themed.InHistoryMediaItemMenu
@@ -56,11 +59,16 @@ fun LocalSongSearch(
 
     var items by persistList<Song>("search/local/songs")
 
+    var searched by remember(textFieldValue.text) { mutableStateOf(false) }
+
     LaunchedEffect(textFieldValue.text) {
         if (textFieldValue.text.length > 1)
             Database
                 .search("%${textFieldValue.text}%")
-                .collect { items = it.toImmutableList() }
+                .collect {
+                    items = it.toImmutableList()
+                    searched = true
+                }
     }
 
     val lazyListState = rememberLazyListState()
@@ -97,6 +105,13 @@ fun LocalSongSearch(
                             onClick = { onTextFieldValueChange(TextFieldValue()) }
                         )
                     }
+                )
+            }
+
+            if (textFieldValue.text.length > 1 && searched && items.isEmpty()) item(key = "local-empty", contentType = 1) {
+                MusicEmptyState(
+                    title = stringResource(R.string.no_matches_title),
+                    message = stringResource(R.string.no_matches_description)
                 )
             }
 

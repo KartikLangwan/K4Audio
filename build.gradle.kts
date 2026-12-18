@@ -23,7 +23,7 @@ val topLevelLibs = libs
 
 allprojects {
     group = "com.k4music"
-    version = "2.14.27"
+    version = "2.14.30"
 
     apply(plugin = "dev.detekt")
 

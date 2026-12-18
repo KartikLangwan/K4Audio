@@ -131,6 +131,17 @@ class K4OnlineSearchTest {
     }
 
     @Test
+    fun clockParsingRejectsNegativeAndOverflowingValues() {
+        assertEquals(3_723_000L, parseClockToMs("1:02:03"))
+        assertEquals(65_000L, parseClockToMs("1:05"))
+        assertEquals(0L, parseClockToMs("0:00"))
+        assertEquals(0L, parseClockToMs(""))
+        assertEquals(0L, parseClockToMs("bogus"))
+        assertEquals(0L, parseClockToMs("-5:10"))
+        assertEquals(0L, parseClockToMs("999999999:".repeat(20)))
+    }
+
+    @Test
     fun sourceLabelComesFromTheIdPrefix() {
         assertEquals("YouTube", onlineSourceOf(yt("aAAAAAAAAAA", "Song", "Artist")))
         assertEquals("JioSaavn", onlineSourceOf(saavn("a", "Song", "Artist")))

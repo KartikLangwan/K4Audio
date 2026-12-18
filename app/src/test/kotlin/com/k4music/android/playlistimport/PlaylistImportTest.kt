@@ -298,6 +298,39 @@ class PlaylistImportTest {
     }
 
     @Test
+    fun spotifyEmbedUsesTitleFallbackAndSkipsRowsWithoutTitles() {
+        val html = """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"title":"Fallback Mix","trackList":[{"title":"  First  ","subtitle":"Artist","duration":120000},{"title":"   ","subtitle":"Blank"},null,{"subtitle":"Missing title"},{"title":"Second"}]}}}}}}</script>"""
+
+        val embed = SpotifySource.parseEmbed(html) ?: error("expected Spotify embed")
+        assertEquals("Fallback Mix", embed.name)
+        assertEquals(
+            listOf(WantedTrack("First", "Artist", 120_000L), WantedTrack("Second", "", null)),
+            embed.tracks
+        )
+        assertNull(embed.thumbnail)
+    }
+
+    @Test
+    fun spotifyEmbedClampsNegativeDurations() {
+        val html = """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"name":"Mix","trackList":[{"title":"First","duration":-1},{"title":"Second","duration":120000}]}}}}}}</script>"""
+
+        val embed = SpotifySource.parseEmbed(html) ?: error("expected Spotify embed")
+        assertEquals(listOf(null, 120_000L), embed.tracks.map { it.durationMs })
+    }
+
+    @Test
+    fun youtubeBogusHugeTotalCannotSynthesizeUnboundedFailedRows() = runBlocking {
+        val source = YouTubeMusicSource(
+            loadFirst = { YtFirstPage("Mix", null, Int.MAX_VALUE, true, rows("a", "b"), null) },
+            loadNext = { error("unused") }
+        )
+        val result = source.fetch("PLabcdefghijklmnop") {}
+        assertEquals(2, result.tracks.size)
+        assertEquals(10_000, result.failed.size)
+        assertEquals(Int.MAX_VALUE, result.total)
+    }
+
+    @Test
     fun spotifyErrorPageAndGarbageAreRejected() {
         val errorPage = """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"status":500,"title":"Page not available"}}}</script>"""
         assertNull(SpotifySource.parseEmbed(errorPage))

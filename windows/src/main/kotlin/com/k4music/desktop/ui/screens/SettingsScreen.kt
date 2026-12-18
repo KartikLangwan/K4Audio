@@ -76,6 +76,9 @@ import com.k4music.providers.github.requests.releases
 import com.k4music.desktop.res.*
 import com.k4music.desktop.ui.AppDialogs
 import com.k4music.desktop.ui.K4Slider
+import com.k4music.desktop.ui.glassRim
+import com.k4music.desktop.ui.glassSheen
+import com.k4music.desktop.ui.panelColor
 import com.k4music.desktop.ui.LocalPlayer
 import com.k4music.desktop.ui.parseHexColor
 import kotlinx.coroutines.launch
@@ -123,7 +126,7 @@ fun SettingsScreen() {
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .background(if (selected) colors.primaryContainer.copy(alpha = 0.85f) else Color.Transparent)
-                            .then(if (selected) Modifier.border(1.dp, colors.primary.copy(alpha = 0.45f), RoundedCornerShape(12.dp)) else Modifier)
+                            .then(if (selected) Modifier.border(1.dp, colors.primary.copy(alpha = 0.45f), RoundedCornerShape(12.dp)).glassSheen(RoundedCornerShape(12.dp)) else Modifier)
                             .clickable { lastPage = page }
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -301,7 +304,14 @@ private fun SystemSection() = Section(Res.string.desktop_system_title) {
 
 @Composable
 private fun Section(title: StringResource, content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    // Same liquid-glass treatment as the rest of the app (Shell/Home panels), flat when glass is off.
+    val shape = RoundedCornerShape(18.dp)
+    Surface(
+        shape = shape,
+        color = if (Settings.glassmorphism) panelColor() else MaterialTheme.colorScheme.surfaceContainer,
+        border = glassRim(),
+        modifier = Modifier.fillMaxWidth().glassSheen(shape)
+    ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(stringResource(title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             content()

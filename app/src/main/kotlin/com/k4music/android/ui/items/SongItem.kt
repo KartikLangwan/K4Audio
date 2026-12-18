@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,10 +45,15 @@ import com.k4music.app.R
 import com.k4music.android.models.Song
 import com.k4music.android.preferences.AppearancePreferences
 import com.k4music.android.ui.components.themed.TextPlaceholder
+import com.k4music.android.ui.theme.K4Motion
+import com.k4music.android.ui.theme.K4Radius
+import com.k4music.android.ui.theme.K4Spacing
+import com.k4music.android.ui.theme.LocalReduceMotion
 import com.k4music.android.utils.artistNames
 import com.k4music.android.utils.medium
 import com.k4music.android.utils.secondary
 import com.k4music.android.utils.semiBold
+import com.k4music.android.utils.songArtwork
 import com.k4music.android.utils.thumbnail
 import com.k4music.core.ui.LocalAppearance
 import com.k4music.core.ui.shimmer
@@ -101,7 +107,7 @@ fun SongItem(
 
     SongItem(
         modifier = modifier,
-        thumbnailUrl = song.mediaMetadata.artworkUri?.thumbnail(thumbnailSize.px)?.toString(),
+        thumbnailUrl = songArtwork(song.mediaId, song.mediaMetadata.artworkUri?.toString())?.thumbnail(thumbnailSize.px),
         title = song.mediaMetadata.title?.toString(),
         authors = com.k4music.android.utils.localFileSubtitle(song.mediaId, song.mediaMetadata.artist?.toString()),
         duration = extras?.durationText,
@@ -131,7 +137,7 @@ fun SongItem(
 ) = SongItem(
     modifier = modifier,
     index = index,
-    thumbnailUrl = song.thumbnailUrl?.thumbnail(thumbnailSize.px),
+    thumbnailUrl = songArtwork(song.id, song.thumbnailUrl)?.thumbnail(thumbnailSize.px),
     title = song.title,
     authors = com.k4music.android.utils.localFileSubtitle(song.id, song.artistsText),
     duration = song.durationText,
@@ -240,9 +246,9 @@ private fun SongItem(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         // The playing-song highlight floats 8 dp inside the screen edges; the content stays at 16 dp.
         modifier = modifier.fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .let { if (clip) it.clip(RoundedCornerShape(18.dp)) else it }
-            .background(backgroundColor).padding(horizontal = 8.dp, vertical = 10.dp)
+            .padding(horizontal = K4Spacing.sm)
+            .let { if (clip) it.clip(RoundedCornerShape(K4Radius.md)) else it }
+            .background(backgroundColor).padding(horizontal = K4Spacing.sm, vertical = 10.dp)
     ) {
         // Round "disc" covers, as in the PC app.
         Box(Modifier.size(thumbnailSize).clip(CircleShape), content = thumbnailContent)
@@ -313,12 +319,22 @@ fun MiniEqualizerBars(
     color: Color = LocalAppearance.current.colorPalette.accent,
     modifier: Modifier = Modifier
 ) {
+    val reduced = LocalReduceMotion.current
+
+    // Reduce motion: still bars, no transition ticking at all.
+    if (reduced) {
+        Canvas(modifier.size(width = 16.dp, height = 14.dp)) {
+            drawEqBars(color, 0.62f, 0.57f, 0.70f)
+        }
+        return
+    }
+
     val transition = rememberInfiniteTransition(label = "eqBars")
     val h1 by transition.animateFloat(
         initialValue = 0.3f,
         targetValue = 0.95f,
         animationSpec = infiniteRepeatable(
-            animation = tween(420, easing = LinearEasing),
+            animation = tween(300, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "h1"
@@ -327,7 +343,7 @@ fun MiniEqualizerBars(
         initialValue = 0.9f,
         targetValue = 0.25f,
         animationSpec = infiniteRepeatable(
-            animation = tween(580, easing = LinearEasing),
+            animation = tween(380, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "h2"
@@ -336,28 +352,31 @@ fun MiniEqualizerBars(
         initialValue = 0.4f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(360, easing = LinearEasing),
+            animation = tween(260, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "h3"
     )
 
     Canvas(modifier.size(width = 16.dp, height = 14.dp)) {
-        val barWidth = 3.dp.toPx()
-        val spacing = 2.dp.toPx()
-        val totalH = size.height
+        drawEqBars(color, h1, h2, h3)
+    }
+}
 
-        val heights = listOf(h1, h2, h3)
-        heights.forEachIndexed { i, factor ->
-            val barH = (totalH * factor).coerceAtLeast(3.dp.toPx())
-            val x = i * (barWidth + spacing)
-            val y = totalH - barH
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(x, y),
-                size = Size(barWidth, barH),
-                cornerRadius = CornerRadius(barWidth / 2, barWidth / 2)
-            )
-        }
+private fun DrawScope.drawEqBars(color: Color, vararg factors: Float) {
+    val barWidth = 3.dp.toPx()
+    val spacing = 2.dp.toPx()
+    val totalH = size.height
+
+    factors.forEachIndexed { i, factor ->
+        val barH = (totalH * factor).coerceAtLeast(3.dp.toPx())
+        val x = i * (barWidth + spacing)
+        val y = totalH - barH
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(x, y),
+            size = Size(barWidth, barH),
+            cornerRadius = CornerRadius(barWidth / 2, barWidth / 2)
+        )
     }
 }

@@ -184,11 +184,11 @@ fun HomeDiscovery(
             MusicSectionTitle(stringResource(R.string.discover_indian_title), action = stringResource(R.string.search), onAction = onSearchClick)
         }
         items(indianCategories, key = { it.query }) { category ->
-            BrowseCategoryCard(stringResource(category.title), stringResource(category.subtitle), Color(category.color), { onBrowseCategory(category.query) })
+            BrowseCategoryCard(stringResource(category.title), stringResource(category.subtitle), Color(category.color), { onBrowseCategory(category.query) }, art = category.art)
         }
         item(key = "global-title", span = fullSpan) { MusicSectionTitle(stringResource(R.string.discover_genres_title)) }
         items(globalCategories, key = { it.query }) { category ->
-            BrowseCategoryCard(stringResource(category.title), stringResource(category.subtitle), Color(category.color), { onBrowseCategory(category.query) })
+            BrowseCategoryCard(stringResource(category.title), stringResource(category.subtitle), Color(category.color), { onBrowseCategory(category.query) }, art = category.art)
         }
     }
 }

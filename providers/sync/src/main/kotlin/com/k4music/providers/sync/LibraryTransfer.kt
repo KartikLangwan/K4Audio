@@ -81,11 +81,33 @@ object LibraryTransfer {
                 val prefix = prefixes.firstOrNull { clean.startsWith(it) } ?: return null
                 val parts = clean.removePrefix(prefix).split(';')
                 if (parts.size != 3) return null
-                val hosts = parts[0].split(',').filter { it.isNotBlank() }
+                // Only LAN IPv4 literals: a scanned/typed code must never send the library to the internet.
+                val hosts = parts[0].split(',').mapNotNull(::lanIpv4)
                 val port = parts[1].toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
                 val crypto = SyncCrypto.fromCode(parts[2]) ?: return null
                 if (hosts.isEmpty()) return null
                 return Invite(hosts, port, crypto.code)
+            }
+
+            /**
+             * Dotted IPv4 in a private/loopback/link-local range, returned in its canonical form; null otherwise.
+             * Literal-only (no DNS/hostname tricks) and ASCII digits only, so the address that is checked here is
+             * exactly the one [LibraryTransfer.send] connects to (Java would otherwise resolve, and zero-pad, its own).
+             */
+            private fun lanIpv4(host: String): String? {
+                val parts = host.trim().split('.')
+                if (parts.size != 4) return null
+                val o = parts.map { p ->
+                    if (p.length !in 1..3 || !p.all { it in '0'..'9' }) return null
+                    p.toInt()
+                }
+                if (o.any { it > 255 }) return null
+                val lan = o[0] == 10 || o[0] == 127 ||
+                    (o[0] == 172 && o[1] in 16..31) ||
+                    (o[0] == 192 && o[1] == 168) ||
+                    (o[0] == 169 && o[1] == 254) ||
+                    (o[0] == 100 && o[1] in 64..127)
+                return if (lan) o.joinToString(".") else null
             }
         }
     }
@@ -189,8 +211,9 @@ object LibraryTransfer {
      * PC side: listens on all local addresses until one valid library arrives or [timeoutMs] passes.
      * Connections that fail to decrypt (anyone without the QR code) are answered with an error and ignored.
      */
-    class Receiver(val crypto: SyncCrypto = SyncCrypto.create()) : AutoCloseable {
-        private val server = ServerSocket(0)
+    class Receiver(val crypto: SyncCrypto = SyncCrypto.create(), bindHost: String? = null) : AutoCloseable {
+        // Bind to the advertised LAN address when the caller knows it, not the wildcard defaults.
+        private val server = bindHost?.let { ServerSocket(0, 50, java.net.InetAddress.getByName(it)) } ?: ServerSocket(0)
         val port: Int get() = server.localPort
 
         fun invite(hosts: List<String> = localAddresses()) = Invite(hosts, port, crypto.code)

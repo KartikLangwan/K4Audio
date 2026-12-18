@@ -6,6 +6,7 @@ import com.k4music.providers.innertube.models.bodies.BrowseBody
 import com.k4music.providers.innertube.models.bodies.ContinuationBody
 import com.k4music.providers.innertube.requests.playlistPage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
 /** Row of a YouTube playlist page: either a usable track or one that could not be read. */
@@ -36,7 +37,7 @@ class YouTubeMusicSource(
         val browseId = "VL$id"
 
         val first = try {
-            retrying { loadFirst(browseId) }
+            retrying { withPlaylistPageTimeout { loadFirst(browseId) } }
         } catch (error: CancellationException) {
             throw error
         } catch (error: PlaylistImportException) {
@@ -57,12 +58,13 @@ class YouTubeMusicSource(
             first = first.rows,
             firstToken = first.token,
             onProgress = { progress(ImportProgress(ImportPhase.Fetching, it, first.total)) }
-        ) { token -> loadNext(token).let { it.rows to it.token } }
+        ) { token -> withPlaylistPageTimeout { loadNext(token) }.let { it.rows to it.token } }
 
         val tracks = rows.mapNotNull { it.track }
         val failed = rows.mapNotNull { it.failed }
         // YouTube omits unavailable (greyed-out) videos from the list it serves; the header count includes them.
-        val hidden = (first.total ?: 0) - tracks.size - failed.size
+        // ponytail: cap the synthetic rows so a bogus header count cannot allocate unbounded garbage.
+        val hidden = ((first.total ?: 0) - tracks.size - failed.size).coerceIn(0, MAX_HIDDEN_TRACKS)
         return FetchedPlaylist(
             name = first.title?.takeIf { it.isNotBlank() } ?: "YouTube playlist",
             source = name,
@@ -129,3 +131,13 @@ private suspend fun innertubeNextPage(token: String): YtNextPage {
         ?: throw IOException("No response")
     return YtNextPage(rows = page.items.orEmpty().map(::rowOf), token = page.continuation)
 }
+
+private const val PLAYLIST_PAGE_TIMEOUT_MS = 20_000L
+
+/** Real playlists are far smaller (YouTube caps them at 5,000); this only bounds synthetic rows. */
+private const val MAX_HIDDEN_TRACKS = 10_000
+
+/** A provider that stalls cannot hold a playlist import indefinitely; outer cancellation still propagates. */
+private suspend fun <T : Any> withPlaylistPageTimeout(block: suspend () -> T): T =
+    withTimeoutOrNull(PLAYLIST_PAGE_TIMEOUT_MS) { block() }
+        ?: throw IOException("Playlist page timed out")

@@ -53,7 +53,7 @@ android {
         minSdk = 24
         targetSdk = 37
 
-        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 2143000
+        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 2143030
         versionName = project.version.toString()
 
         multiDexEnabled = true

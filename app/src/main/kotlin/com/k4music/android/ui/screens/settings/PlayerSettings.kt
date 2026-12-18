@@ -34,7 +34,7 @@ fun PlayerSettings() = with(PlayerPreferences) {
     var changed by rememberSaveable { mutableStateOf(false) }
 
     SettingsCategoryScreen(title = stringResource(R.string.player)) {
-        SettingsGroup(title = stringResource(R.string.player)) {
+        SettingsGroup(title = stringResource(R.string.settings_t3_playback)) {
             SwitchSettingsEntry(
                 title = stringResource(R.string.smart_fallback),
                 text = stringResource(R.string.smart_fallback_description),

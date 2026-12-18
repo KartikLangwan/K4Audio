@@ -607,6 +607,12 @@ interface K4Dao {
     @Query("SELECT COUNT (*) FROM Event")
     fun eventsCount(): Flow<Int>
 
+    @Query("SELECT SUM(playTime) FROM Event")
+    fun totalPlayTimeMs(): Flow<Long?>
+
+    @Query("SELECT SUM(playTime) FROM Event WHERE timestamp >= :sinceMs")
+    fun totalPlayTimeMsSince(sinceMs: Long): Flow<Long?>
+
     @Query("DELETE FROM Event")
     suspend fun clearEvents()
 
@@ -633,6 +639,9 @@ interface K4Dao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(song: Song): Long
+
+    @Query("UPDATE Song SET thumbnailUrl = :url WHERE id = :id AND (thumbnailUrl IS NULL OR TRIM(thumbnailUrl) = '')")
+    suspend fun fillMissingSongArtwork(id: String, url: String)
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(queuedMediaItems: List<QueuedMediaItem>)

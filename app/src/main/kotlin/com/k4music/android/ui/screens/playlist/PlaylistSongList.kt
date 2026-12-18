@@ -81,7 +81,7 @@ fun PlaylistSongList(
 
     var playlistPage by persist<Innertube.PlaylistOrAlbumPage?>("playlist/$browseId/playlistPage")
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(browseId, params, maxDepth, shouldDedup) {
         if (playlistPage != null && playlistPage?.songsPage?.continuation == null) return@LaunchedEffect
 
         playlistPage = withContext(Dispatchers.IO) {
@@ -213,7 +213,12 @@ fun PlaylistSongList(
                     }
                 }
 
-                itemsIndexed(items = playlistPage?.songsPage?.items ?: emptyList()) { index, song ->
+                // Stable key without crashing on keyless rows (SongItem.key force-unwraps its endpoint);
+                // the index suffix keeps duplicate songs in one playlist distinct.
+                itemsIndexed(
+                    items = playlistPage?.songsPage?.items ?: emptyList(),
+                    key = { index, song -> "${runCatching { song.key }.getOrNull().orEmpty()}#$index" }
+                ) { index, song ->
                     SongItem(
                         song = song,
                         thumbnailSize = Dimensions.thumbnails.song,
@@ -235,7 +240,9 @@ fun PlaylistSongList(
                                         }
                                 }
                             ),
-                        isPlaying = playing && currentMediaId == song.key
+                        // song.key force-unwraps its endpoint; guard it like the Lazy key above.
+                        isPlaying = playing && currentMediaId != null &&
+                            runCatching { song.key }.getOrNull() == currentMediaId
                     )
                 }
 

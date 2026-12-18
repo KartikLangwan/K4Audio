@@ -13,6 +13,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.k4music.app.R
 import com.k4music.android.preferences.AppearancePreferences
+import com.k4music.android.preferences.GlassBlurLevel
 import com.k4music.android.preferences.PlayerPreferences
 import com.k4music.android.ui.screens.Route
 import com.k4music.android.utils.currentLocale
@@ -50,13 +51,15 @@ fun AppearanceSettings() = with(AppearancePreferences) {
     val isDark = isSystemInDarkTheme()
 
     SettingsCategoryScreen(title = stringResource(R.string.appearance)) {
-        SettingsGroup(title = stringResource(R.string.colors)) {
+        SettingsGroup(title = stringResource(R.string.colors), groupKey = SettingsGroupKeys.AppearanceColors) {
             EnumValueSelectorSettingsEntry(
                 title = stringResource(R.string.color_source),
                 selectedValue = colorSource,
                 onValueSelect = { colorSource = it },
                 valueText = { it.nameLocalized }
             )
+
+            SettingsDescription(text = stringResource(R.string.ui_fix_settings_blur_level_description))
             AnimatedVisibility(visible = colorSource == ColorSource.Default) {
                 Column(
                     modifier = Modifier
@@ -131,7 +134,7 @@ fun AppearanceSettings() = with(AppearancePreferences) {
                 )
             }
         }
-        SettingsGroup(title = stringResource(R.string.shapes)) {
+        SettingsGroup(title = stringResource(R.string.shapes), groupKey = SettingsGroupKeys.AppearanceShapes) {
             EnumValueSelectorSettingsEntry(
                 title = stringResource(R.string.thumbnail_roundness),
                 selectedValue = thumbnailRoundness,
@@ -154,7 +157,7 @@ fun AppearanceSettings() = with(AppearancePreferences) {
                 valueText = { it.nameLocalized }
             )
         }
-        SettingsGroup(title = stringResource(R.string.text)) {
+        SettingsGroup(title = stringResource(R.string.text), groupKey = SettingsGroupKeys.AppearanceText) {
             if (isAtLeastAndroid13) SettingsEntry(
                 title = stringResource(R.string.language),
                 text = currentLocale()?.displayLanguage
@@ -187,7 +190,10 @@ fun AppearanceSettings() = with(AppearancePreferences) {
                 onCheckedChange = { applyFontPadding = it }
             )
         }
-        if (!isAtLeastAndroid13) SettingsGroup(title = stringResource(R.string.lockscreen)) {
+        if (!isAtLeastAndroid13) SettingsGroup(
+            title = stringResource(R.string.lockscreen),
+            groupKey = SettingsGroupKeys.AppearanceLockscreen
+        ) {
             SwitchSettingsEntry(
                 title = stringResource(R.string.show_song_cover),
                 text = stringResource(R.string.show_song_cover_description),
@@ -195,7 +201,52 @@ fun AppearanceSettings() = with(AppearancePreferences) {
                 onCheckedChange = { isShowingThumbnailInLockscreen = it }
             )
         }
-        SettingsGroup(title = stringResource(R.string.player)) {
+        SettingsGroup(
+            title = stringResource(R.string.settings_glass_title),
+            description = stringResource(R.string.settings_glass_description),
+            groupKey = SettingsGroupKeys.AppearanceGlass
+        ) {
+            SwitchSettingsEntry(
+                title = stringResource(R.string.settings_liquid_glass),
+                text = stringResource(R.string.settings_liquid_glass_description),
+                isChecked = liquidGlass,
+                onCheckedChange = { liquidGlass = it }
+            )
+
+            EnumValueSelectorSettingsEntry(
+                title = stringResource(R.string.settings_blur_level),
+                selectedValue = glassBlurLevel,
+                onValueSelect = { glassBlurLevel = it },
+                isEnabled = liquidGlass,
+                valueText = { it.nameLocalized }
+            )
+
+            SwitchSettingsEntry(
+                title = stringResource(R.string.settings_sheen),
+                text = stringResource(R.string.settings_sheen_description),
+                isChecked = glassSheen,
+                onCheckedChange = { glassSheen = it },
+                isEnabled = liquidGlass
+            )
+
+            SwitchSettingsEntry(
+                title = stringResource(R.string.settings_reduce_motion),
+                text = stringResource(R.string.settings_reduce_motion_description),
+                isChecked = reduceMotion,
+                onCheckedChange = { reduceMotion = it }
+            )
+
+            SwitchSettingsEntry(
+                title = stringResource(R.string.settings_compact_rows),
+                text = stringResource(R.string.settings_compact_rows_description),
+                isChecked = compactRows,
+                onCheckedChange = { compactRows = it }
+            )
+        }
+        SettingsGroup(
+            title = stringResource(R.string.player),
+            groupKey = SettingsGroupKeys.PlayerInterface
+        ) {
             SwitchSettingsEntry(
                 title = stringResource(R.string.previous_button_while_collapsed),
                 text = stringResource(R.string.previous_button_while_collapsed_description),
@@ -328,5 +379,13 @@ val ThumbnailRoundness.nameLocalized
             ThumbnailRoundness.Heavy -> R.string.thumbnail_roundness_heavy
             ThumbnailRoundness.Heavier -> R.string.thumbnail_roundness_heavier
             ThumbnailRoundness.Heaviest -> R.string.thumbnail_roundness_heaviest
+        }
+    )
+
+val GlassBlurLevel.nameLocalized
+    @Composable get() = stringResource(
+        when (this) {
+            GlassBlurLevel.Subtle -> R.string.settings_blur_subtle
+            GlassBlurLevel.Standard -> R.string.settings_blur_standard
         }
     )

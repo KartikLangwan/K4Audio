@@ -10,13 +10,22 @@ import com.k4music.desktop.k4.resolveSaavnStream
 import com.k4music.desktop.prefs.Settings
 import com.k4music.providers.innertube.Innertube
 import com.k4music.providers.innertube.models.bodies.PlayerBody
+import com.k4music.providers.innertube.models.bodies.SearchBody
+import com.k4music.providers.innertube.requests.searchPage
 import com.k4music.providers.innertube.requests.wholeSongPlayer
+import com.k4music.providers.innertube.utils.from
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -24,8 +33,17 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
+/** Keeps expected resolver failures soft while allowing cancellation to stop skipped playback work. */
+internal suspend fun <T> runCatchingCancellable(block: suspend () -> T): Result<T> = try {
+    Result.success(block())
+} catch (error: CancellationException) {
+    throw error
+} catch (error: Exception) {
+    Result.failure(error)
+}
+
 /** Where a resolved stream came from; decides how a later failure is handled. */
-enum class StreamSource { Local, YtDlp, Saavn }
+enum class StreamSource { Local, YtDlp, Saavn, Spotify }
 
 /** [temporary]: a stand-in while YouTube was slow; not kept, so the next play tries YouTube again. */
 data class Stream(val url: String, val source: StreamSource, val headers: Map<String, String> = emptyMap(), val temporary: Boolean = false)
@@ -49,17 +67,17 @@ class StreamResolver {
     fun forget(id: String) { cache.remove(id) }
     fun close() { background.cancel() }
 
-    private val directRefused = ConcurrentHashMap.newKeySet<String>()
+    private val directRefused = com.k4music.desktop.BoundedCache<String, Unit>(512)
 
     /** Saved files that would not play: this session goes online for them instead. */
-    private val badFiles = ConcurrentHashMap.newKeySet<String>()
+    private val badFiles = com.k4music.desktop.BoundedCache<String, Unit>(512)
 
     /** The current [Stream] of [track] was refused; the next resolve picks the next source. */
     fun reject(track: Track, stream: Stream) {
         forget(track.id)
-        if (stream.source == StreamSource.YtDlp) directRefused.add(track.id) // yt-dlp's turn, with its other clients
+        if (stream.source == StreamSource.YtDlp) directRefused[track.id] = Unit // yt-dlp's turn, with its other clients
         if (!track.isLocal && File(stream.url).isFile) {
-            badFiles.add(stream.url)
+            badFiles[stream.url] = Unit
             StreamCache.drop(track.id, File(stream.url))
         }
         if (stream.source == StreamSource.Saavn && !track.isSaavn) StreamFallback.drop(track.id)
@@ -127,9 +145,10 @@ class StreamResolver {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun resolveNow(track: Track, patient: Boolean): Stream = withContext(Dispatchers.IO) {
         // A downloaded song always plays from disk: offline-safe and instant.
-        Downloads.file(track.id)?.takeIf { it.absolutePath !in badFiles }?.let { return@withContext Stream(it.absolutePath, StreamSource.Local) }
+        Downloads.file(track.id)?.takeIf { badFiles[it.absolutePath] == null }?.let { return@withContext Stream(it.absolutePath, StreamSource.Local) }
         if (track.isLocal) {
             val file = File(track.localPath)
             if (!file.isFile) throw UnplayableException("File not found: ${file.name}")
@@ -143,17 +162,60 @@ class StreamResolver {
         if (fallbackOn && StreamFallback.isForced(track.id)) {
             return@withContext saavnFallback(track) ?: throw UnplayableException("No JioSaavn match")
         }
-        StreamCache.find(track.id)?.takeIf { (file, _) -> file.absolutePath !in badFiles }?.let { (file, source) ->
+        StreamCache.find(track.id)?.takeIf { (file, _) -> badFiles[file.absolutePath] == null }?.let { (file, source) ->
             file.setLastModified(System.currentTimeMillis()) // just played: cleanup takes others first
             return@withContext Stream(file.absolutePath, source)
         }
         cache[track.id]?.takeIf { System.currentTimeMillis() - it.at < TTL_MS }?.let { return@withContext it.stream }
 
         val pinned = if (fallbackOn) StreamFallback.url(track.id) else null // read once: another thread may drop it
-        val stream = when {
+        // Spotify's preview fetch starts now, in parallel, so the last resort below costs no extra wait.
+        val spotifyPreview = if (track.isSpotify && !patient) {
+            background.async { com.k4music.desktop.k4.spotifyPreviewUrl(track.id) }
+        } else null
+        val stream = try {
+            when {
             track.isSaavn -> resolveSaavnStream(track.id, Settings.audioQuality.saavn)
                 ?.let { Stream(it, StreamSource.Saavn) }
                 ?: throw UnplayableException("JioSaavn stream unavailable")
+            track.isSpotify -> {
+                // A Spotify key is only a catalogue id: play the same (full) recording — YouTube
+                // Music first, then JioSaavn — searched in parallel so the wait is the faster of
+                // the two, not their sum. YouTube gets a short grace period to win the race.
+                // Spotify's own ~30 s preview (already fetching above) is the last resort.
+                coroutineScope {
+                    // wholeSongLink throws NoAnswerException on a dead connection. Without this guard
+                    // the select propagates it and skips Saavn + preview entirely; a lost connection
+                    // is not this song's fault, so let the other sources race instead.
+                    val youtube = async {
+                        try {
+                            spotifyMatch(track)?.let { wholeSongLink(it) ?: ytDlp(it.id) }
+                        } catch (error: kotlinx.coroutines.CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                    val saavn = async {
+                        findSaavnStream(track.title, track.artists.orEmpty(), track.durationMs, Settings.audioQuality.saavn)
+                            ?.let { Stream(it, StreamSource.Saavn) }
+                    }
+                    val raced = withTimeoutOrNull(SPOTIFY_RACE_BUDGET_MS) {
+                        val first = select<Stream?> {
+                            youtube.onAwait { it }
+                            onTimeout(SPOTIFY_RACE_GRACE_MS) { null }
+                        }
+                        first ?: saavn.await()
+                    }
+                    youtube.cancel()
+                    saavn.cancel()
+                    val preview = if (raced == null && spotifyPreview != null) {
+                        withTimeoutOrNull(3_000) { spotifyPreview.await() }
+                            ?.let { Stream(it, StreamSource.Spotify, temporary = true) }
+                    } else null
+                    raced ?: preview ?: throw UnplayableException("No playable match for this Spotify song")
+                }
+            }
             pinned != null -> Stream(pinned, StreamSource.Saavn)
             else -> {
                 val direct = try { wholeSongLink(track) } catch (noAnswer: NoAnswerException) {
@@ -173,14 +235,32 @@ class StreamResolver {
                     ?: (if (fallbackOn && !blocked) similarYoutube(track) else null)
                     ?: throw UnplayableException(if (blocked) "YouTube is blocking this network for now" else "No playable stream")
             }
+            }
+        } finally {
+            // This Deferred belongs to the resolver's long-lived scope; cancellation of this resolve
+            // would otherwise leave one Spotify preview request running for every skipped track.
+            spotifyPreview?.cancel()
         }
         if (!stream.temporary) cache[track.id] = Cached(stream, System.currentTimeMillis())
         stream
     }
 
+    /** The YouTube Music [Track] for the same recording as a Spotify [track], or null. */
+    private suspend fun spotifyMatch(track: Track): Track? {
+        val items = runCatchingCancellable {
+            Innertube.searchPage(
+                SearchBody(query = "${track.title} ${track.artists.orEmpty()}".trim(), params = Innertube.SearchFilter.Song.value),
+                Innertube.SongItem.Companion::from
+            )?.getOrNull()?.items.orEmpty()
+        }.getOrDefault(emptyList())
+        val candidates = items.mapNotNull { it.toTrack() }
+            .map { Candidate(it.title, it.artists.orEmpty(), it.durationMs, it) }
+        return pickBestMatch(track.title, track.artists.orEmpty(), track.durationMs, candidates)?.payload
+    }
+
     /** YouTube's own whole-song link, when it gives one; everything else about the song goes on as before. */
     private suspend fun wholeSongLink(track: Track): Stream? {
-        if (track.id in directRefused) return null
+        if (directRefused[track.id] != null) return null
         val answer = kotlinx.coroutines.withTimeoutOrNull(DIRECT_TIMEOUT_MS) { Innertube.wholeSongPlayer(PlayerBody(videoId = track.id)) }
         if (answer == null || answer.exceptionOrNull() is java.io.IOException) throw NoAnswerException()
         val url = answer.getOrNull()?.streamingData?.audioFormat(Settings.audioQuality.youtubeItags)?.url?.takeIf { it.isNotBlank() } ?: return null
@@ -295,7 +375,7 @@ class StreamResolver {
     private suspend fun similarYoutube(track: Track): Stream? {
         val exe = AppPaths.tools.resolve("yt-dlp/yt-dlp.exe")
         if (!exe.isFile || track.title.isBlank()) return null
-        val lines = runCatching {
+        val lines = runCatchingCancellable {
             runInterruptible(Dispatchers.IO) {
                 com.k4music.desktop.data.Maintenance.usingYtDlp {
                     kotlinx.coroutines.runBlocking {
@@ -339,9 +419,14 @@ class StreamResolver {
 
     /** [remember]: save the match so later plays go straight to JioSaavn (YouTube refused the song). */
     private suspend fun saavnFallback(track: Track, remember: Boolean = true): Stream? {
-        val url = runCatching {
+        val url = try {
             findSaavnStream(track.title, track.artists.orEmpty(), track.durationMs, Settings.audioQuality.saavn)
-        }.getOrNull()
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            StreamFallback.cancelled(track.id)
+            throw error
+        } catch (_: Exception) {
+            null
+        }
         if (remember) StreamFallback.resolved(track.id, url)
         if (url == null) {
             AppLog.w(TAG, "No JioSaavn fallback for ${track.id} (${track.title})")
@@ -369,6 +454,8 @@ class StreamResolver {
         const val PRECACHE_DELAY_MS = 3_000L
         const val DIRECT_TIMEOUT_MS = 8_000L
         const val SLOW_YOUTUBE_MS = 7_000L
+        const val SPOTIFY_RACE_GRACE_MS = 1_500L
+        const val SPOTIFY_RACE_BUDGET_MS = 6_500L
         const val YT_DLP_TIMEOUT_S = 30L // a cold start (unpack + JS challenge) can pass 15 s and was killed
         const val BLOCK_PAUSE_MS = 10 * 60 * 1000L
         /** yt-dlp errors that mean "YouTube is refusing this network", not "this song is unavailable". */

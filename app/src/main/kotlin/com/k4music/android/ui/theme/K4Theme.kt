@@ -1,5 +1,7 @@
 package com.k4music.android.ui.theme
 
+import android.content.Context
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -8,6 +10,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -16,7 +19,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.core.graphics.toColorInt
@@ -26,6 +32,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.k4music.android.preferences.AppearancePreferences
 import com.k4music.app.R
 import com.k4music.core.ui.Appearance
 
@@ -35,6 +42,21 @@ private const val LEGACY_VIOLET = "7B5CFF"
 val K4Error = Color(0xFFFF5A5F)
 
 val LocalAccentColor = staticCompositionLocalOf { K4Accent }
+
+/** Effective reduced-motion: the reduceMotion pref OR the system animator scale (see [systemReduceMotion]). */
+val LocalReduceMotion = staticCompositionLocalOf { false }
+
+// ponytail: animator scale rarely changes mid-session; read once and cache for the process.
+private var systemReduceMotionCache: Boolean? = null
+
+fun systemReduceMotion(context: Context): Boolean {
+    systemReduceMotionCache?.let { return it }
+    val reduced = runCatching {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }.getOrDefault(false)
+    systemReduceMotionCache = reduced
+    return reduced
+}
 
 // ponytail: Poppins is bundled as res/font/*.ttf; fall back to system if missing.
 val Poppins = FontFamily(
@@ -117,15 +139,55 @@ fun Modifier.k4Backdrop(accent: Color, dark: Boolean) = drawWithCache {
     }
 }
 
-/** Lightweight glass: cached static washes and a hairline edge, with no blur or per-frame work. */
-fun Modifier.k4GlassSurface(accent: Color, dark: Boolean, radius: Dp = 18.dp): Modifier {
-    val shape = RoundedCornerShape(radius)
-    val fill = if (dark) Color(0xFF1B1A20).copy(alpha = 0.72f) else Color(0xFFF7F6FB).copy(alpha = 0.78f)
+/**
+ * Lightweight glass: cached static washes and a hairline edge, with no blur or per-frame work.
+ * The one glass implementation; [com.k4music.android.ui.components.GlassPanel] delegates here.
+ * [alphaOverride] replaces the level gradient when set (GlassPanel's backgroundAlpha).
+ */
+fun Modifier.k4GlassSurface(
+    accent: Color,
+    dark: Boolean,
+    radius: Dp = 18.dp,
+    level: GlassLevel = GlassLevel.Shell,
+    sheen: Boolean = true,
+    alphaOverride: Float? = null
+): Modifier = k4GlassImpl(accent, dark, RoundedCornerShape(radius), level, sheen, alphaOverride, baseColor = null, rimScale = 1f)
+
+/** Shape-taking overload so callers with percent corners keep their exact shape. */
+fun Modifier.k4GlassSurface(
+    accent: Color,
+    dark: Boolean,
+    shape: Shape,
+    level: GlassLevel = GlassLevel.Shell,
+    sheen: Boolean = true,
+    alphaOverride: Float? = null,
+    baseColor: Color? = null,
+    rimScale: Float = 1f
+): Modifier = k4GlassImpl(accent, dark, shape, level, sheen, alphaOverride, baseColor, rimScale)
+
+private fun Modifier.k4GlassImpl(
+    accent: Color,
+    dark: Boolean,
+    shape: Shape,
+    level: GlassLevel,
+    sheen: Boolean,
+    alphaOverride: Float?,
+    baseColor: Color?,
+    rimScale: Float
+): Modifier {
+    val base = baseColor ?: if (dark) Color(0xFF1B1A20) else Color(0xFFF7F6FB)
+    val (topAlpha, bottomAlpha) = when {
+        alphaOverride != null -> alphaOverride.coerceIn(0f, 1f) to alphaOverride.coerceIn(0f, 1f)
+        level == GlassLevel.Shell -> 0.88f to 0.76f
+        else -> 0.62f to 0.52f
+    }
+    val fill = Brush.verticalGradient(listOf(base.copy(alpha = topAlpha), base.copy(alpha = bottomAlpha)))
     return clip(shape)
         .background(fill, shape)
         .drawWithCache {
-            val corner = CornerRadius(radius.toPx())
-            val wash = Brush.linearGradient(
+            val corner = (shape.createOutline(size, layoutDirection, this) as? Outline.Rounded)
+                ?.roundRect?.topLeftCornerRadius ?: CornerRadius.Zero
+            val wash = if (sheen) Brush.linearGradient(
                 colors = listOf(
                     Color.White.copy(alpha = if (dark) 0.055f else 0.20f),
                     accent.copy(alpha = if (dark) 0.065f else 0.045f),
@@ -133,23 +195,24 @@ fun Modifier.k4GlassSurface(accent: Color, dark: Boolean, radius: Dp = 18.dp): M
                 ),
                 start = Offset.Zero,
                 end = Offset(size.width, size.height)
-            )
+            ) else null
             val edge = Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = if (dark) 0.18f else 0.58f),
-                    accent.copy(alpha = if (dark) 0.20f else 0.14f),
-                    Color.White.copy(alpha = if (dark) 0.07f else 0.42f)
+                    Color.White.copy(alpha = (if (dark) 0.18f else 0.58f) * rimScale),
+                    accent.copy(alpha = (if (dark) 0.20f else 0.14f) * rimScale),
+                    Color.White.copy(alpha = (if (dark) 0.07f else 0.42f) * rimScale)
                 ),
                 start = Offset.Zero,
                 end = Offset(size.width, size.height)
             )
             val stroke = 1.dp.toPx()
             onDrawBehind {
-                drawRoundRect(wash, cornerRadius = corner)
+                if (wash != null) drawRoundRect(wash, cornerRadius = corner)
                 drawRoundRect(edge, cornerRadius = corner, style = Stroke(stroke))
             }
         }
 }
+
 
 // ponytail: parseHexColor tolerates malformed input with a fallback; never throws.
 fun parseHexColor(hex: String, fallback: Color = K4Accent): Color {
@@ -201,8 +264,12 @@ fun K4Theme(appearance: Appearance, content: @Composable () -> Unit) {
         surfaceVariant = palette.background2,
         onSurfaceVariant = palette.textSecondary
     )
+    val context = LocalContext.current
+    val systemReduced = remember { systemReduceMotion(context) }
+    val reduceMotion = AppearancePreferences.reduceMotion || systemReduced
     CompositionLocalProvider(
         LocalAccentColor provides palette.accent,
+        LocalReduceMotion provides reduceMotion,
         androidx.compose.material3.LocalContentColor provides colorScheme.onBackground
     ) {
         MaterialTheme(

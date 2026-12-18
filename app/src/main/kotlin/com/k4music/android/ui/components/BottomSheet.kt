@@ -3,6 +3,7 @@ package com.k4music.android.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Indication
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.times
+import com.k4music.android.ui.theme.LocalReduceMotion
 import com.k4music.compose.routing.CallbackPredictiveBackHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -90,8 +92,8 @@ fun BottomSheet(
             onFinish = { state.collapseSoft() },
             onCancel = { state.expandSoft() }
         )
+        content()
     }
-    if (!state.dismissed && !state.collapsed) content()
 
     if (!state.expanded && (onDismiss == null || !state.dismissed)) {
         Box(
@@ -124,8 +126,15 @@ internal constructor(
     private val onAnchorChanged: (Anchor) -> Unit,
     val dismissedBound: Dp,
     val collapsedBound: Dp,
-    val expandedBound: Dp
+    val expandedBound: Dp,
+    private val reduceMotion: Boolean = false
 ) : DraggableState {
+
+    // ponytail: reduceMotion is part of the remember key in rememberBottomSheetState, so a
+    // mid-session toggle rebuilds the state (re-anchored at the previous anchor) instead of
+    // a session-long sheet keeping its construction-time value.
+    private val sheetSpec: AnimationSpec<Dp>
+        get() = if (reduceMotion) snap<Dp>() else spring<Dp>(dampingRatio = 0.88f, stiffness = 260f)
     private val animatable = Animatable(
         initialValue = initialValue,
         typeConverter = Dp.VectorConverter
@@ -156,22 +165,22 @@ internal constructor(
 
     private fun deferAnimateTo(
         newValue: Dp,
-        spec: AnimationSpec<Dp> = spring()
+        spec: AnimationSpec<Dp> = sheetSpec
     ) = coroutineScope.launch {
         animatable.animateTo(newValue, spec)
     }
 
-    private fun collapse(spec: AnimationSpec<Dp> = spring()) {
+    private fun collapse(spec: AnimationSpec<Dp> = sheetSpec) {
         onAnchorChanged(Anchor.Collapsed)
         deferAnimateTo(collapsedBound, spec)
     }
 
-    private fun expand(spec: AnimationSpec<Dp> = spring()) {
+    private fun expand(spec: AnimationSpec<Dp> = sheetSpec) {
         onAnchorChanged(Anchor.Expanded)
         deferAnimateTo(expandedBound, spec)
     }
 
-    private fun dismiss(spec: AnimationSpec<Dp> = spring()) {
+    private fun dismiss(spec: AnimationSpec<Dp> = sheetSpec) {
         onAnchorChanged(Anchor.Dismissed)
         deferAnimateTo(dismissedBound, spec)
     }
@@ -180,9 +189,11 @@ internal constructor(
         snapTo(expandedBound - progress * (expandedBound - collapsedBound))
     }
 
-    fun collapseSoft() = collapse(tween(300))
-    fun expandSoft() = expand(tween(300))
-    fun dismissSoft() = dismiss(tween(300))
+    // The soft variants bypass sheetSpec's spring on purpose (shorter, no bounce),
+    // but must still honour the reduced-motion spec.
+    fun collapseSoft() = collapse(if (reduceMotion) snap<Dp>() else tween(300))
+    fun expandSoft() = expand(if (reduceMotion) snap<Dp>() else tween(300))
+    fun dismissSoft() = dismiss(if (reduceMotion) snap<Dp>() else tween(300))
 
     fun snapTo(value: Dp) = coroutineScope.launch {
         animatable.snapTo(value.coerceIn(dismissedBound, expandedBound))
@@ -298,6 +309,7 @@ fun rememberBottomSheetState(
     initialAnchor: BottomSheetState.Anchor = BottomSheetState.Anchor.Dismissed
 ): BottomSheetState {
     val density = LocalDensity.current
+    val reduceMotion = LocalReduceMotion.current
     val coroutineScope = rememberCoroutineScope()
     val safeExpanded = expandedBound.coerceAtLeast(0.dp)
     val safeDismissed = dismissedBound.coerceIn(0.dp, safeExpanded)
@@ -307,7 +319,7 @@ fun rememberBottomSheetState(
         mutableStateOf(initialAnchor)
     }
 
-    return remember(key, safeDismissed, safeExpanded, safeCollapsed, coroutineScope, density) {
+    return remember(key, safeDismissed, safeExpanded, safeCollapsed, coroutineScope, density, reduceMotion) {
         BottomSheetState(
             density = density,
             onAnchorChanged = { previousAnchor = it },
@@ -315,6 +327,7 @@ fun rememberBottomSheetState(
             dismissedBound = safeDismissed,
             collapsedBound = safeCollapsed,
             expandedBound = safeExpanded,
+            reduceMotion = reduceMotion,
             initialValue = when (previousAnchor) {
                 BottomSheetState.Anchor.Dismissed -> safeDismissed
                 BottomSheetState.Anchor.Collapsed -> safeCollapsed

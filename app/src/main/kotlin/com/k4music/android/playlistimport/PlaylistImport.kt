@@ -183,6 +183,10 @@ fun <T> pickBestMatch(
         if (wantArtists.isNotEmpty() && haveArtist.isNotBlank() && !artistOk) return@mapIndexedNotNull null
         if (!artistOk && !durationOk) return@mapIndexedNotNull null
         Triple(3 + (if (artistOk) 2 else 0) + (if (durationOk) 2 else 0), index, c)
-    }.sortedWith(compareByDescending<Triple<Int, Int, Candidate<T>>> { it.first }.thenBy { it.second })
-        .firstOrNull()?.third
+    }.sortedWith(
+        compareByDescending<Triple<Int, Int, Candidate<T>>> { it.first }
+            // Among equal scores the closest duration wins; an unknown duration never beats a known one.
+            .thenBy { (_, _, c) -> if (durationMs == null || c.durationMs == null) Long.MAX_VALUE else kotlin.math.abs(durationMs - c.durationMs) }
+            .thenBy { it.second }
+    ).firstOrNull()?.third
 }

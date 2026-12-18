@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -62,7 +63,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,8 +76,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import coil3.compose.AsyncImage
 import com.k4music.android.Database
+import com.k4music.android.k4.isSpotifyKey
 import com.k4music.android.LocalBottomNavigationHeight
 import com.k4music.android.LocalPlayerServiceBinder
+import com.k4music.android.preferences.AppearancePreferences
 import com.k4music.android.preferences.PlayerPreferences
 import com.k4music.android.query
 import com.k4music.android.service.PlayerService
@@ -94,6 +97,9 @@ import com.k4music.android.ui.components.themed.SliderDialogBody
 import com.k4music.android.ui.modifiers.PinchDirection
 import com.k4music.android.ui.modifiers.pinchToToggle
 import com.k4music.android.ui.screens.audioRoute
+import com.k4music.android.ui.theme.GlassLevel
+import com.k4music.android.ui.theme.K4Motion
+import com.k4music.android.ui.theme.LocalReduceMotion
 import com.k4music.android.ui.theme.k4GlassSurface
 import com.k4music.android.utils.DisposableListener
 import com.k4music.android.utils.Pip
@@ -112,7 +118,6 @@ import com.k4music.compose.routing.OnGlobalRoute
 import com.k4music.core.ui.Dimensions
 import com.k4music.core.ui.LocalAppearance
 import com.k4music.core.ui.favoritesIcon
-import com.k4music.core.ui.utils.isLandscape
 import com.k4music.core.ui.utils.px
 import com.k4music.providers.innertube.models.NavigationEndpoint
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -305,60 +310,32 @@ fun Player(
             )
         }
 
-        if (isLandscape) Column(containerModifier.fillMaxSize().padding(bottom = queueBarHeight)) {
+        Column(containerModifier.fillMaxSize().padding(bottom = queueBarHeight)) {
             PlayerHeader(
                 albumTitle = currentItem.mediaMetadata.albumTitle?.toString(),
                 onCollapse = layoutState::collapseSoft,
                 onMore = openMenu
             )
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                BoxWithConstraints(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(0.9f)
-                        .fillMaxHeight()
-                        .padding(horizontal = 24.dp, vertical = 8.dp)
-                ) {
-                    thumbnailContent(Modifier.size(maxWidth.coerceAtMost(maxHeight)).clip(RoundedCornerShape(20.dp)))
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                if (maxWidth >= 560.dp && maxWidth > maxHeight) {
+                    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                        PlayerArtwork(Modifier.weight(0.9f).fillMaxHeight(), thumbnailContent)
+                        controlsContent(
+                            Modifier.weight(1f).verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                } else {
+                    val availableHeight = maxHeight
+                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        PlayerArtwork(Modifier.weight(1f).fillMaxWidth(), thumbnailContent)
+                        controlsContent(
+                            Modifier.fillMaxWidth().heightIn(max = availableHeight)
+                                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
                 }
-                controlsContent(
-                    Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp, vertical = 8.dp)
-                )
             }
-        } else Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = containerModifier
-                .fillMaxSize()
-                .padding(bottom = queueBarHeight + 8.dp)
-        ) {
-            PlayerHeader(
-                albumTitle = currentItem.mediaMetadata.albumTitle?.toString(),
-                onCollapse = layoutState::collapseSoft,
-                onMore = openMenu
-            )
-
-            BoxWithConstraints(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 12.dp)
-            ) {
-                thumbnailContent(
-                    Modifier
-                        .size(maxWidth.coerceAtMost(maxHeight))
-                        .clip(RoundedCornerShape(20.dp))
-                )
-            }
-
-            controlsContent(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 8.dp)
-            )
         }
 
         if (speedDialogOpen) SliderDialog(
@@ -389,6 +366,23 @@ fun Player(
                 steps = 39,
                 label = stringResource(R.string.playback_pitch)
             )
+            // Two rows of three: six chips in one row overflow narrow phones at large font scales.
+            listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).chunked(3).forEach { rowPresets ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                ) {
+                    rowPresets.forEach { preset ->
+                        SecondaryTextButton(
+                            text = stringResource(R.string.format_multiplier, "%.2f".format(preset)),
+                            onClick = { speed = preset },
+                            alternative = speed == preset
+                        )
+                    }
+                }
+            }
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center
@@ -482,6 +476,14 @@ fun Player(
 }
 
 @Composable
+private fun PlayerArtwork(modifier: Modifier, content: @Composable (Modifier) -> Unit) {
+    BoxWithConstraints(modifier.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        val side = maxWidth.coerceAtMost(maxHeight)
+        if (side > 0.dp) content(Modifier.size(side).clip(RoundedCornerShape(20.dp)))
+    }
+}
+
+@Composable
 private fun PlayerHeader(
     albumTitle: String?,
     onCollapse: () -> Unit,
@@ -542,6 +544,8 @@ private fun MiniPlayer(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalAppearance.current.colorPalette
+    val reduced = LocalReduceMotion.current
+    val liquidGlass = AppearancePreferences.liquidGlass
     val metadata = mediaItem.mediaMetadata
     val thumbnailSizePx = Dimensions.thumbnails.song.px
     val thumbnail = remember(metadata.artworkUri, thumbnailSizePx) { metadata.artworkUri?.thumbnail(thumbnailSizePx) }
@@ -566,7 +570,15 @@ private fun MiniPlayer(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(MiniPlayerHeight)
-                .k4GlassSurface(palette.accent, palette.isDark, 28.dp)
+                .k4GlassSurface(
+                    accent = palette.accent,
+                    dark = palette.isDark,
+                    shape = RoundedCornerShape(28.dp),
+                    level = GlassLevel.Shell,
+                    sheen = liquidGlass && AppearancePreferences.glassSheen,
+                    alphaOverride = if (liquidGlass) null else 1f,
+                    baseColor = palette.background1
+                )
                 .then(modifier)
         ) {
             Row(
@@ -578,24 +590,31 @@ private fun MiniPlayer(
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
                     MiniProgressRing(progress = progress, modifier = Modifier.matchParentSize())
                     val artworkModifier = Modifier.size(38.dp).clip(CircleShape).background(palette.background1)
-                    if (thumbnail == null) Image(
-                        painterResource(fallbackArtwork), null, contentScale = ContentScale.Crop, modifier = artworkModifier
-                    ) else AsyncImage(
-                        model = thumbnail,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        placeholder = painterResource(fallbackArtwork),
-                        error = painterResource(fallbackArtwork),
+                    AnimatedContent(
+                        targetState = thumbnail,
+                        transitionSpec = { fadeIn(K4Motion.spec(reduced)) togetherWith fadeOut(K4Motion.spec(reduced)) },
+                        label = "mini artwork",
                         modifier = artworkModifier
-                    )
+                    ) { currentThumbnail ->
+                        if (currentThumbnail == null) Image(
+                            painterResource(fallbackArtwork), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                        ) else AsyncImage(
+                            model = currentThumbnail,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            placeholder = painterResource(fallbackArtwork),
+                            error = painterResource(fallbackArtwork),
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                     Box(Modifier.size(6.dp).clip(CircleShape).background(palette.background2))
                 }
 
-                val waiting by com.k4music.android.service.waitingForConnection.collectAsState()
+                val waiting by com.k4music.android.service.waitingForConnection.collectAsStateWithLifecycle()
                 AnimatedContent(
                     targetState = metadata.title?.toString().orEmpty() to
                         if (waiting) stringResource(R.string.waiting_for_connection) else metadata.artist?.toString().orEmpty(),
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    transitionSpec = { fadeIn(K4Motion.spec(reduced)) togetherWith fadeOut(K4Motion.spec(reduced)) },
                     label = "mini player text",
                     modifier = Modifier
                         .weight(1f)
@@ -706,7 +725,8 @@ private fun PlayerMenu(
         onStartRadio = {
             binder.stopRadio()
             binder.player.seamlessPlay(mediaItem)
-            binder.setupRadio(NavigationEndpoint.Endpoint.Watch(videoId = mediaItem.mediaId))
+            // Spotify keys are not YouTube ids; radio cannot seed from them.
+            if (!isSpotifyKey(mediaItem.mediaId)) binder.setupRadio(NavigationEndpoint.Endpoint.Watch(videoId = mediaItem.mediaId))
         },
         onGoToEqualizer = { audioRoute.global() },
         onShowSleepTimer = {},

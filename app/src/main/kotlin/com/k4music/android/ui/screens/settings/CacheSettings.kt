@@ -3,6 +3,7 @@ package com.k4music.android.ui.screens.settings
 import android.text.format.Formatter
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -11,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +29,8 @@ import com.k4music.android.ui.screens.Route
 import com.k4music.core.data.enums.ExoPlayerDiskCacheSize
 import coil3.imageLoader
 
+private const val CacheStorageGroupKey = "cache_storage"
+
 @OptIn(UnstableApi::class)
 @Route
 @Composable
@@ -38,23 +42,24 @@ fun CacheSettings() = with(DataPreferences) {
     SettingsCategoryScreen(title = stringResource(R.string.cache)) {
         SettingsDescription(text = stringResource(R.string.cache_description))
 
-        var imageCacheSize by remember(imageCache) { mutableLongStateOf(imageCache?.size ?: 0L) }
-        imageCache?.let { diskCache ->
-            val formattedSize = remember(imageCacheSize) {
-                Formatter.formatShortFileSize(context, imageCacheSize)
-            }
-            val sizePercentage = remember(imageCacheSize, coilDiskCacheMaxSize) {
-                imageCacheSize.toFloat() / coilDiskCacheMaxSize.bytes.coerceAtLeast(1)
-            }
+        SettingsGroup(
+            title = stringResource(R.string.settings_t4_storage),
+            groupKey = CacheStorageGroupKey
+        ) {
+            imageCache?.let { diskCache ->
+                var imageCacheSize by remember(imageCache) { mutableLongStateOf(imageCache?.size ?: 0L) }
+                val formattedSize = remember(imageCacheSize) {
+                    Formatter.formatShortFileSize(context, imageCacheSize)
+                }
+                val sizePercentage = remember(imageCacheSize, coilDiskCacheMaxSize) {
+                    imageCacheSize.toFloat() / coilDiskCacheMaxSize.bytes.coerceAtLeast(1)
+                }
 
-            SettingsGroup(
-                title = stringResource(R.string.image_cache),
-                description = stringResource(
-                    R.string.format_cache_space_used_percentage,
-                    formattedSize,
-                    (sizePercentage * 100).toInt()
-                ),
-                trailingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SettingsEntryGroupText(
+                        title = stringResource(R.string.image_cache),
+                        modifier = Modifier.weight(1f)
+                    )
                     SecondaryTextButton(
                         text = stringResource(R.string.clear),
                         onClick = {
@@ -64,14 +69,20 @@ fun CacheSettings() = with(DataPreferences) {
                         modifier = Modifier.padding(end = 12.dp)
                     )
                 }
-            ) {
+                SettingsDescription(
+                    text = stringResource(
+                        R.string.format_cache_space_used_percentage,
+                        formattedSize,
+                        (sizePercentage * 100).toInt()
+                    )
+                )
                 LinearProgressIndicator(
                     progress = sizePercentage,
                     strokeCap = StrokeCap.Round,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 12.dp)
-                        .padding(start = 32.dp, end = 16.dp)
+                        .padding(start = 16.dp, end = 16.dp)
                 )
                 EnumValueSelectorSettingsEntry(
                     title = stringResource(R.string.max_size),
@@ -79,28 +90,27 @@ fun CacheSettings() = with(DataPreferences) {
                     onValueSelect = { coilDiskCacheMaxSize = it }
                 )
             }
-        }
-        binder?.cache?.let { cache ->
-            val diskCacheSize by remember { derivedStateOf { cache.cacheSpace } }
-            val formattedSize = remember(diskCacheSize) {
-                Formatter.formatShortFileSize(context, diskCacheSize)
-            }
-            val sizePercentage = remember(diskCacheSize, exoPlayerDiskCacheMaxSize) {
-                diskCacheSize.toFloat() / exoPlayerDiskCacheMaxSize.bytes.coerceAtLeast(1)
-            }
+            binder?.cache?.let { cache ->
+                val diskCacheSize by remember { derivedStateOf { cache.cacheSpace } }
+                val formattedSize = remember(diskCacheSize) {
+                    Formatter.formatShortFileSize(context, diskCacheSize)
+                }
+                val sizePercentage = remember(diskCacheSize, exoPlayerDiskCacheMaxSize) {
+                    diskCacheSize.toFloat() / exoPlayerDiskCacheMaxSize.bytes.coerceAtLeast(1)
+                }
 
-            SettingsGroup(
-                title = stringResource(R.string.song_cache),
-                description = if (exoPlayerDiskCacheMaxSize == ExoPlayerDiskCacheSize.Unlimited) stringResource(
-                    R.string.format_cache_space_used,
-                    formattedSize
+                SettingsEntryGroupText(title = stringResource(R.string.song_cache))
+                SettingsDescription(
+                    text = if (exoPlayerDiskCacheMaxSize == ExoPlayerDiskCacheSize.Unlimited) stringResource(
+                        R.string.format_cache_space_used,
+                        formattedSize
+                    )
+                    else stringResource(
+                        R.string.format_cache_space_used_percentage,
+                        formattedSize,
+                        (sizePercentage * 100).toInt()
+                    )
                 )
-                else stringResource(
-                    R.string.format_cache_space_used_percentage,
-                    formattedSize,
-                    (sizePercentage * 100).toInt()
-                )
-            ) {
                 AnimatedVisibility(visible = exoPlayerDiskCacheMaxSize != ExoPlayerDiskCacheSize.Unlimited) {
                     LinearProgressIndicator(
                         progress = sizePercentage,
@@ -108,7 +118,7 @@ fun CacheSettings() = with(DataPreferences) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 12.dp)
-                            .padding(start = 32.dp, end = 16.dp)
+                            .padding(start = 16.dp, end = 16.dp)
                     )
                 }
                 EnumValueSelectorSettingsEntry(

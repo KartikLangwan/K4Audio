@@ -67,6 +67,17 @@
 -keep class com.k4music.android.Database { *; }
 -keep class com.k4music.android.DatabaseDependency { *; }
 
+# Room instantiates DatabaseInitializer_Impl by reflection from
+# Room.databaseBuilder(DatabaseInitializer::class.java,...) in Database.kt;
+# the names (not just the constructors) must survive obfuscation.
+-keep class com.k4music.android.DatabaseInitializer { <init>(); }
+-keep class com.k4music.android.DatabaseInitializer_Impl { <init>(...); }
+
+# WorkManager instantiates workers reflectively by the class name persisted
+# in its database; VersionCheckWorker is retained for workers persisted by
+# older installations (About.kt), so its name must survive obfuscation.
+-keep class com.k4music.android.ui.screens.settings.VersionCheckWorker { <init>(android.content.Context, androidx.work.WorkerParameters); }
+
 # MonetCompat — reflection-based dynamic color access
 -keep class com.kieronquinn.monetcompat.** { *; }
 -dontwarn com.kieronquinn.monetcompat.**

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>K4 Audio island</title>
+    <link rel="stylesheet" href="/src/island.css" />
+  </head>
+  <body>
+    <div id="island">
+      <img id="soft" alt="" hidden />
+      <i id="shine"></i>
+      <div id="idle">
+        <span class="note"></span>
+        <span><b>K4 Audio</b><small>Nothing playing</small></span>
+      </div>
+      <div id="body">
+        <div id="card">
+          <div id="top">
+            <button id="song" aria-label="Open the full player"><img id="art" alt="" /><span><b id="title"></b><small id="artist"></small></span></button>
+            <button class="ib" id="prev" aria-label="Previous"></button>
+            <button id="toggle" aria-label="Play"></button>
+            <button class="ib" id="next" aria-label="Next"></button>
+            <button class="ib" id="previewNext" aria-label="Show up next" title="Show up next" aria-controls="upcoming" aria-expanded="false"></button>
+            <button class="ib" id="words" aria-label="Lyrics" aria-pressed="false"></button>
+          </div>
+          <div id="seekRow">
+            <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Seek" />
+            <div class="times"><span id="pos">0:00</span><span id="left">-0:00</span></div>
+          </div>
+          <div id="volRow">
+            <button class="ib" id="mute" aria-label="Mute" aria-pressed="false"></button>
+            <input id="vol" type="range" min="0" max="100" value="80" aria-label="Volume" />
+            <output id="volText" for="vol">80%</output>
+          </div>
+        </div>
+        <div id="lines"><div id="scroll"></div></div>
+      </div>
+    </div>
+    <button id="pad" aria-label="Open the music island"></button>
+    <aside id="upcoming" aria-label="Up next" hidden>
+      <img id="upcomingArt" alt="" />
+      <span class="upcoming-text" role="status">
+        <span class="upcoming-eyebrow" id="upcomingLabel"></span>
+        <b id="upcomingTitle"></b>
+        <small id="upcomingArtist"></small>
+      </span>
+      <button class="ib" id="closeUpcoming" aria-label="Back to dock controls" title="Back to controls" hidden></button>
+      <ol id="upcomingFollowing" aria-label="Following songs" start="2" hidden></ol>
+    </aside>
+    <script type="module" src="/src/island.ts"></script>
+  </body>
+</html>

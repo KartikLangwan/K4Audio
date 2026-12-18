@@ -3,6 +3,7 @@ package com.k4music.android.utils
 import android.content.ComponentName
 import android.content.Context
 import android.util.Log
+import com.k4music.core.data.utils.redactedStackTrace
 import com.nothing.ketchum.Common
 import com.nothing.ketchum.Glyph
 import com.nothing.ketchum.GlyphException
@@ -22,6 +23,9 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "GlyphInterface"
+
+private fun logFailure(error: Throwable) =
+    Log.w(TAG, "Glyph operation failed (${error.javaClass.simpleName})\n${error.redactedStackTrace()}")
 
 enum class NothingDevice(val tag: String, val progressChannel: Int) {
     Phone1(tag = Glyph.DEVICE_20111, progressChannel = Glyph.Code_20111.D1_1),
@@ -68,7 +72,7 @@ class GlyphInterface(context: Context) : AutoCloseable {
     private val manager by lazy {
         GlyphManager.getInstance(context.applicationContext).takeIf { manager ->
             runCatching { manager.init(callback) }.also {
-                it.exceptionOrNull()?.printStackTrace()
+                it.exceptionOrNull()?.let(::logFailure)
             }.isSuccess
         }
     }
@@ -80,7 +84,7 @@ class GlyphInterface(context: Context) : AutoCloseable {
         runCatching { manager?.openSession() }.exceptionOrNull()?.let {
             shouldOpenSession.set(false)
             if (it is GlyphException) Log.e(TAG, it.message.orEmpty())
-            it.printStackTrace()
+            logFailure(it)
         }
     }
 
@@ -89,7 +93,7 @@ class GlyphInterface(context: Context) : AutoCloseable {
 
         runCatching { manager?.closeSession() }.exceptionOrNull()?.let {
             if (it is GlyphException) Log.e(TAG, it.message.orEmpty())
-            it.printStackTrace()
+            logFailure(it)
         }
     }
 
@@ -105,7 +109,7 @@ class GlyphInterface(context: Context) : AutoCloseable {
                     manager?.block()
                 }.exceptionOrNull()?.let {
                     if (it is GlyphException) Log.e(TAG, it.message.orEmpty())
-                    it.printStackTrace()
+                    logFailure(it)
                 }
                 closeSession()
             }

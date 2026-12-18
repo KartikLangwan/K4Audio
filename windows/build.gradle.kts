@@ -9,7 +9,7 @@ plugins {
     id("org.jetbrains.compose") version "1.12.1"
 }
 
-val appVersion = "2.14.27"
+val appVersion = "2.14.30"
 group = "com.k4music"
 version = appVersion
 
@@ -31,6 +31,7 @@ val syncSharedSources by tasks.registering(Sync::class) {
             "com/k4music/android/k4/K4Recommend.kt",
             "com/k4music/android/k4/JioSaavnApi.kt",
             "com/k4music/android/k4/SaavnKeys.kt",
+            "com/k4music/android/k4/SpotifyApi.kt",
             "com/k4music/android/models/*.kt",
             "com/k4music/android/playlistimport/PlaylistImport.kt",
             "com/k4music/android/playlistimport/SpotifySource.kt",

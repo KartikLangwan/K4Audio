@@ -64,9 +64,12 @@ object PhoneTransfer {
         stop()
         val hosts = LibraryTransfer.localAddresses()
         if (hosts.isEmpty()) { _state.value = State.NoNetwork; return }
-        val r = runCatching { LibraryTransfer.Receiver() }.getOrElse { AppLog.w("Transfer", "Could not listen", it); _state.value = State.NoNetwork; return }
+        val r = runCatching { LibraryTransfer.Receiver(bindHost = hosts.firstOrNull()) }.getOrElse { AppLog.w("Transfer", "Could not listen", it); _state.value = State.NoNetwork; return }
         receiver = r
-        _state.value = State.Waiting(r.invite(hosts), System.currentTimeMillis() + WINDOW_MS)
+        // Advertise exactly the one address the receiver bound to: a second advertised address
+        // nothing listens on makes the phone's fallback attempt hit a dead end. LAN-only either
+        // way (localAddresses() keeps site-local IPv4 literals).
+        _state.value = State.Waiting(r.invite(hosts.take(1)), System.currentTimeMillis() + WINDOW_MS)
         scope.launch {
             val doc = r.receive(WINDOW_MS) { library ->
                 val imported = runBlocking { LibraryTransfer.import(library, DesktopLibraryStore) }

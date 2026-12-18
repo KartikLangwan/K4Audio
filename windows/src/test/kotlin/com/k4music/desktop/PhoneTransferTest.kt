@@ -72,6 +72,16 @@ class PhoneTransferTest {
         assertNull(LibraryTransfer.Invite.parse("https://example.com"))
         assertNull(LibraryTransfer.Invite.parse("k4audio-transfer:1;192.168.1.5;0;$code"))
         assertNull(LibraryTransfer.Invite.parse("k4audio-transfer:1;192.168.1.5;5000;not-a-code"))
+        // A code naming the internet (or a hostname) must not send the library off the LAN.
+        assertNull(LibraryTransfer.Invite.parse("k4a1;203.0.113.9;50123;$code"))
+        assertNull(LibraryTransfer.Invite.parse("k4a1;8.8.8.8;50123;$code"))
+        assertNull(LibraryTransfer.Invite.parse("k4a1;evil.example.com;50123;$code"))
+        assertNotNull(LibraryTransfer.Invite.parse("k4a1;127.0.0.1;50123;$code"))
+        // The address checked is the address dialled: leading zeros are canonicalised away, and
+        // non-ASCII digits or over-long octets never reach a resolver that might read them differently.
+        assertEquals(listOf("192.168.1.5"), LibraryTransfer.Invite.parse("k4a1;192.168.001.005;50123;$code")?.hosts)
+        assertNull(LibraryTransfer.Invite.parse("k4a1;١٩٢.١٦٨.١.٥;50123;$code"))
+        assertNull(LibraryTransfer.Invite.parse("k4a1;192.168.0001.5;50123;$code"))
     }
 
     @Test

@@ -74,7 +74,10 @@ abstract class LibraryDao : K4Dao {
     @Transaction
     open suspend fun insert(track: Track, likedAt: Long? = null) {
         val song = track.toSong().copy(likedAt = likedAt)
-        if (insert(song) == -1L) return
+        if (insert(song) == -1L) {
+            song.thumbnailUrl?.takeIf(String::isNotBlank)?.let { fillMissingSongArtwork(song.id, it) }
+            return
+        }
         track.albumId?.let { albumId ->
             insert(Album(id = albumId, title = track.album), SongAlbumMap(songId = song.id, albumId = albumId, position = null))
         }

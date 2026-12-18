@@ -19,6 +19,7 @@ import androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
+import com.k4music.core.data.utils.redactedStackTrace
 import java.io.EOFException
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -262,8 +263,7 @@ class RetryingDataSourceFactory(
                     runCatching { parent.close() }
                     if (printStackTrace) Log.e(
                         /* tag = */ TAG,
-                        /* msg = */ "Exception caught by retry mechanism",
-                        /* tr = */ ex
+                        /* msg = */ "Exception caught by retry mechanism (${ex.javaClass.simpleName})\n${ex.redactedStackTrace()}"
                     )
                     if (predicate(ex) && retries + 1 < maxRetries) {
                         val time = if (exponential) 150L * 2.0.pow(retries).toLong() else 300L

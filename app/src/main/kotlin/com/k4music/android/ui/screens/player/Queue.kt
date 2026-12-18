@@ -1,7 +1,6 @@
 package com.k4music.android.ui.screens.player
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -63,6 +62,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import com.k4music.android.Database
+import com.k4music.android.k4.isSpotifyKey
 import com.k4music.app.R
 import com.k4music.android.models.Playlist
 import com.k4music.android.utils.addToPlaylist
@@ -77,6 +77,7 @@ import com.k4music.android.ui.components.GlassPanel
 import com.k4music.android.ui.components.LocalMenuState
 import com.k4music.android.ui.components.MusicBars
 import com.k4music.android.ui.components.themed.BaseMediaItemMenu
+import com.k4music.android.ui.components.themed.ConfirmationDialog
 import com.k4music.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import com.k4music.android.ui.components.themed.HorizontalDivider
 import com.k4music.android.ui.components.themed.IconButton
@@ -97,7 +98,11 @@ import com.k4music.android.utils.enqueue
 import com.k4music.android.utils.medium
 import com.k4music.android.utils.networkResult
 import com.k4music.android.ui.components.MusicEmptyState
+import com.k4music.android.ui.theme.GlassLevel
+import com.k4music.android.ui.theme.K4Motion
+import com.k4music.android.ui.theme.LocalReduceMotion
 import com.k4music.android.utils.onFirst
+import com.k4music.android.utils.safeClearQueue
 import com.k4music.android.utils.semiBold
 import com.k4music.android.utils.shouldBePlaying
 import com.k4music.android.utils.playOrder
@@ -137,6 +142,7 @@ fun Queue(
     windowInsets: WindowInsets = WindowInsets.systemBars
 ) {
     val [colorPalette, typography, _, thumbnailShape] = LocalAppearance.current
+    val reduced = LocalReduceMotion.current
     val menuState = LocalMenuState.current
     val context = LocalContext.current
 
@@ -159,6 +165,7 @@ fun Queue(
     var shouldBePlaying by remember(binder) { mutableStateOf(binder.player.shouldBePlaying) }
     val activeMediaId = allWindows.getOrNull(mediaItemIndex)?.mediaItem?.mediaId
     var suggestionRetry by remember { mutableIntStateOf(0) }
+    var confirmClear by remember { mutableStateOf(false) }
     val queueInteraction = remember { MutableInteractionSource() }
     val queuePressed by queueInteraction.collectIsPressedAsState()
 
@@ -192,8 +199,8 @@ fun Queue(
     LaunchedEffect(activeMediaId, shouldLoadSuggestions, suggestionRetry) {
         val id = activeMediaId ?: return@LaunchedEffect
         if (!shouldLoadSuggestions || suggestions != null) return@LaunchedEffect
-        // Local and Saavn IDs are not valid YouTube recommendation IDs.
-        suggestions = if (id.startsWith("local:") || id.startsWith("saavn:")) {
+        // Local, Saavn and Spotify IDs are not valid YouTube recommendation IDs.
+        suggestions = if (id.startsWith("local:") || id.startsWith("saavn:") || isSpotifyKey(id)) {
             Result.success(emptyList())
         } else networkResult {
             Innertube.nextPage(NextBody(videoId = id))?.map { page ->
@@ -238,6 +245,7 @@ fun Queue(
                 elevation = 8.dp,
                 backgroundAlpha = 0.76f,
                 borderAlpha = 0.16f,
+                level = GlassLevel.Shell,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(innerModifier)
@@ -333,8 +341,8 @@ fun Queue(
                                 onThumbnailContent = {
                                     musicBarsTransition.AnimatedVisibility(
                                         visible = { it == i },
-                                        enter = fadeIn(tween(800)),
-                                        exit = fadeOut(tween(800))
+                                        enter = fadeIn(K4Motion.spec(K4Motion.base, reduced)),
+                                        exit = fadeOut(K4Motion.spec(K4Motion.base, reduced))
                                     ) {
                                         Box(
                                             contentAlignment = Alignment.Center,
@@ -497,6 +505,13 @@ fun Queue(
                 )
             }
 
+            if (confirmClear) ConfirmationDialog(
+                text = stringResource(R.string.clear_queue_confirm),
+                confirmText = stringResource(R.string.clear_queue),
+                onDismiss = { confirmClear = false },
+                onConfirm = { binder.player.safeClearQueue() }
+            )
+
             Row(
                 modifier = Modifier
                     .clickable(onClick = layoutState::collapseSoft)
@@ -528,6 +543,14 @@ fun Queue(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.weight(1f))
+
+                if (windows.size > 1) {
+                    SecondaryTextButton(
+                        text = stringResource(R.string.clear_queue),
+                        onClick = { confirmClear = true }
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
 
                 BasicText(
                     text = pluralStringResource(

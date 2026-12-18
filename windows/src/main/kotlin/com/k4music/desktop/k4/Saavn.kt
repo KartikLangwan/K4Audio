@@ -6,9 +6,9 @@ import com.k4music.android.k4.preserveLegacySaavnKeys
 import com.k4music.android.playlistimport.Candidate
 import com.k4music.android.playlistimport.pickBestMatch
 import com.k4music.desktop.AppPaths
+import com.k4music.desktop.BoundedCache
 import kotlinx.coroutines.CancellationException
 import java.util.Properties
-import java.util.concurrent.ConcurrentHashMap
 
 // Ported from app/.../k4/JioSaavnBridge.kt; matching uses the shared playlistimport/PlaylistImport.kt.
 
@@ -60,8 +60,8 @@ object StreamFallback {
         AppPaths.data.resolve("stream-fallback.properties").delete()
         Properties().also { p -> runCatching { file.inputStream().use(p::load) } }
     }
-    private val forced = ConcurrentHashMap.newKeySet<String>()
-    private val standIns = ConcurrentHashMap.newKeySet<String>()
+    private val forced = BoundedCache<String, Unit>(128)
+    private val standIns = BoundedCache<String, Unit>(128)
 
     /** YouTube first, always: a pin older than a day is dropped so the song tries YouTube again. */
     @Synchronized fun url(id: String): String? {
@@ -76,17 +76,22 @@ object StreamFallback {
      * Next resolve of [id] skips YouTube and looks the song up on JioSaavn afresh. [pin] false: only for
      * now, because the connection failed. That says nothing about the song, so it must not stick to it.
      */
-    fun force(id: String, pin: Boolean = true) {
+    @Synchronized fun force(id: String, pin: Boolean = true) {
         drop(id)
-        if (pin) standIns.remove(id) else standIns.add(id)
-        forced.add(id)
+        if (pin) standIns.remove(id) else standIns[id] = Unit
+        forced[id] = Unit
     }
-    fun isForced(id: String) = id in forced
+    @Synchronized fun isForced(id: String) = forced[id] != null
+
+    /** A cancelled one-off fallback should not force the next play onto Saavn. */
+    @Synchronized fun cancelled(id: String) {
+        if (standIns.remove(id) != null) forced.remove(id)
+    }
 
     @Synchronized
     fun resolved(id: String, url: String?) {
         forced.remove(id)
-        if (standIns.remove(id) || url == null) return
+        if (standIns.remove(id) != null || url == null) return
         // ponytail: wholesale reset at LIMIT entries; a dropped song just re-resolves via YouTube.
         if (props.size >= LIMIT * 2) props.clear()
         props.setProperty(id, url)

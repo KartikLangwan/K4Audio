@@ -1,0 +1,33 @@
+[workspace]
+
+[package]
+name = "k4-core"
+version = "0.1.0"
+description = "Shared pure core for K4Audio (Windows Tauri + Android): link parsing, matching, resolver policy"
+authors = ["Kartik Langwan"]
+license = "GPL-3.0-only"
+edition = "2021"
+
+[lib]
+name = "k4_core"
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[features]
+# `ffi` gates the plain C-ABI exports in src/ffi.rs. It adds no dependencies
+# (serde_json is already a core dependency); the default build is identical
+# minus the exported symbols. See DESIGN.md for why not UniFFI.
+ffi = []
+
+[dependencies]
+serde_json = "1"
+unicode-normalization = "0.1"
+base64 = "0.22"
+des = "0.8"
+
+# Same size-first posture as windows-tauri/src-tauri: small native binary.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

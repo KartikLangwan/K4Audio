@@ -26,7 +26,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.k4music.app.R
+import com.k4music.android.ui.components.GlassPanel
 import com.k4music.android.ui.screens.Route
+import com.k4music.android.ui.theme.GlassLevel
+import com.k4music.android.ui.theme.K4Radius
 import com.k4music.android.utils.bold
 import com.k4music.android.utils.secondary
 import com.k4music.android.utils.semiBold
@@ -51,7 +54,7 @@ fun UserGuide() {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(K4Radius.lg))
                     .background(
                         Brush.linearGradient(
                             listOf(
@@ -68,7 +71,7 @@ fun UserGuide() {
                                 colorPalette.accent.copy(alpha = 0.5f)
                             )
                         ),
-                        RoundedCornerShape(24.dp)
+                        RoundedCornerShape(K4Radius.lg)
                     )
                     .padding(20.dp)
             ) {
@@ -237,73 +240,75 @@ private fun GuideSection(
     modifier: Modifier = Modifier
 ) {
     val (colorPalette, typography) = LocalAppearance.current
-    val sectionShape = RoundedCornerShape(22.dp)
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(sectionShape)
-            .background(colorPalette.background1.copy(alpha = 0.70f))
-            .border(1.dp, colorPalette.text.copy(alpha = 0.08f), sectionShape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    GlassPanel(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(K4Radius.md),
+        level = GlassLevel.Nested
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(colorPalette.accent.copy(alpha = 0.15f))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    painter = painterResource(icon),
-                    contentDescription = null,
-                    tint = colorPalette.accent,
-                    modifier = Modifier.size(18.dp)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(colorPalette.accent.copy(alpha = 0.15f))
+                ) {
+                    Icon(
+                        painter = painterResource(icon),
+                        contentDescription = null,
+                        tint = colorPalette.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                BasicText(
+                    text = title,
+                    style = typography.s.bold.copy(color = colorPalette.text)
                 )
             }
-            BasicText(
-                text = title,
-                style = typography.s.bold.copy(color = colorPalette.text)
-            )
-        }
 
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items.forEach { item ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(colorPalette.text.copy(alpha = 0.07f))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items.forEach { item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        Icon(
-                            painter = painterResource(item.icon),
-                            contentDescription = null,
-                            tint = colorPalette.accent,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        BasicText(
-                            text = item.title,
-                            style = typography.xs.semiBold.copy(color = colorPalette.text)
-                        )
-                        BasicText(
-                            text = item.subtitle,
-                            style = typography.xxs.secondary,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(colorPalette.text.copy(alpha = 0.07f))
+                        ) {
+                            Icon(
+                                painter = painterResource(item.icon),
+                                contentDescription = null,
+                                tint = colorPalette.accent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            BasicText(
+                                text = item.title,
+                                style = typography.xs.semiBold.copy(color = colorPalette.text)
+                            )
+                            BasicText(
+                                text = item.subtitle,
+                                style = typography.xxs.secondary,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
                     }
                 }
             }

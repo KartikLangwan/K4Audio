@@ -19,32 +19,41 @@ class CallValidator(
     private val packageManager = context.packageManager
 
     private val whitelist = runCatching {
-        context.resources.getXml(callerList)
-    }.getOrNull()?.let(Whitelist::parse) ?: Whitelist()
+        val parser = context.resources.getXml(callerList)
+        try {
+            Whitelist.parse(parser)
+        } finally {
+            parser.close()
+        }
+    }.getOrNull() ?: Whitelist()
     private val systemSignature = getPackageInfo("android")?.signature
 
-    private val cache = mutableMapOf<Pair<String, Int>, Boolean>()
+    private val cache = object : LinkedHashMap<Pair<String, Int>, Boolean>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, Int>, Boolean>?) = size > 128
+    }
 
-    fun canCall(pak: String, uid: Int) = cache.getOrPut(pak to uid) cache@{
-        val info = getPackageInfo(pak) ?: return@cache false
-        if (info.applicationInfo?.uid != uid) return@cache false
-        val signature = info.signature ?: return@cache false
+    fun canCall(pak: String, uid: Int) = synchronized(cache) {
+        cache.getOrPut(pak to uid) decision@{
+            val info = getPackageInfo(pak) ?: return@decision false
+            if (info.applicationInfo?.uid != uid) return@decision false
+            val signature = info.signature ?: return@decision false
 
-        val permissions = info.requestedPermissions?.filterIndexed { index, _ ->
-            info
-                .requestedPermissionsFlags
-                ?.getOrNull(index)
-                ?.let { it and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0 } == true
-        }
+            val permissions = info.requestedPermissions?.filterIndexed { index, _ ->
+                info
+                    .requestedPermissionsFlags
+                    ?.getOrNull(index)
+                    ?.let { it and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0 } == true
+            }
 
-        when {
-            uid == Process.myUid() -> true
-            uid == Process.SYSTEM_UID -> true
-            signature == systemSignature -> true
-            whitelist.isWhitelisted(pak, signature) -> true
-            permissions != null && Manifest.permission.MEDIA_CONTENT_CONTROL in permissions -> true
-            permissions != null && Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE in permissions -> true
-            else -> false
+            when {
+                uid == Process.myUid() -> true
+                uid == Process.SYSTEM_UID -> true
+                signature == systemSignature -> true
+                whitelist.isWhitelisted(pak, signature) -> true
+                permissions != null && Manifest.permission.MEDIA_CONTENT_CONTROL in permissions -> true
+                permissions != null && Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE in permissions -> true
+                else -> false
+            }
         }
     }
 

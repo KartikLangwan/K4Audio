@@ -68,6 +68,28 @@ import org.jetbrains.compose.resources.stringResource
 import kotlin.system.exitProcess
 import kotlinx.coroutines.launch
 
+internal fun launchBackgroundShutdown(shutdown: () -> Unit, onComplete: () -> Unit) {
+    Thread({
+        try {
+            shutdown()
+        } catch (error: Throwable) {
+            AppLog.e("App", "Shutdown failed", error)
+        } finally {
+            javax.swing.SwingUtilities.invokeLater(onComplete)
+        }
+    }, "k4-shutdown").apply { isDaemon = false; start() }
+}
+
+internal fun runShutdownSteps(vararg steps: Pair<String, () -> Unit>) {
+    steps.forEach { (name, close) ->
+        try {
+            close()
+        } catch (error: Throwable) {
+            AppLog.e("App", "$name shutdown failed", error)
+        }
+    }
+}
+
 fun main(args: Array<String>) {
     Thread.setDefaultUncaughtExceptionHandler { thread, error -> AppLog.e("Crash", "Uncaught on ${thread.name}", error) }
     // Before any window: Windows then names and groups the app as "K4 Audio" everywhere
@@ -99,6 +121,9 @@ fun main(args: Array<String>) {
         }
     }
     val devCheck = args.any { it in setOf("--selftest", "--screenshots", "--uitest", "--dltest", "--resumetest") }
+    var updateJob: kotlinx.coroutines.Job? = null
+    var housekeepingThread: Thread? = null
+    val stopHousekeeping = java.util.concurrent.atomic.AtomicBoolean(false)
     if (!devCheck && !SingleInstance.acquire(args, incoming)) exitProcess(0)
     // Nothing was running to close: do not start the app either.
     if (QUIT_ARG in args) exitProcess(0)
@@ -131,7 +156,7 @@ fun main(args: Array<String>) {
     }, "k4-warmup").apply { isDaemon = true }.start()
     // A few seconds after start, then every hour while running (at most every 6 hours against GitHub): offer a new version (each version is offered once).
     // A failed check (offline, GitHub down) is not counted as done, so it is tried again soon.
-    if (!devCheck) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+    if (!devCheck) updateJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
         kotlinx.coroutines.delay(8_000)
         while (true) {
             if (System.currentTimeMillis() - Settings.updateCheckedAt >= 6 * 60 * 60 * 1000L) {
@@ -147,17 +172,21 @@ fun main(args: Array<String>) {
         }
     }
     // Tidy leftovers of earlier runs, and keep the YouTube tool current (it breaks whenever YouTube changes).
-    if (!devCheck) Thread({
-        runCatching { Updater.cleanup() }
-        runCatching { com.k4music.desktop.player.Downloads.sweepPartials() }
-        runCatching { com.k4music.desktop.player.StreamCache.trim() }
-        Thread.sleep(60_000)
-        // Not only at start: a PC that stays on must not end up with a yt-dlp YouTube has outrun.
-        while (true) {
-            runCatching { com.k4music.desktop.data.Maintenance.updateYtDlpIfDue() }
-            Thread.sleep(6 * 60 * 60 * 1000L)
+    if (!devCheck) housekeepingThread = Thread({
+        try {
+            runCatching { Updater.cleanup() }
+            runCatching { com.k4music.desktop.player.Downloads.sweepPartials() }
+            runCatching { com.k4music.desktop.player.StreamCache.trim() }
+            Thread.sleep(60_000)
+            // Not only at start: a PC that stays on must not end up with a yt-dlp YouTube has outrun.
+            while (!stopHousekeeping.get()) {
+                runCatching { com.k4music.desktop.data.Maintenance.updateYtDlpIfDue() }
+                Thread.sleep(6 * 60 * 60 * 1000L)
+            }
+        } catch (_: InterruptedException) {
+            // Quit owns this worker; don't keep the app alive or update files after shutdown starts.
         }
-    }, "k4-housekeeping").apply { isDaemon = true }.start()
+    }, "k4-housekeeping").apply { isDaemon = true; start() }
     openLink = { Links.open(it, navigator, player) }
     args.forEach { openLink(it) }
 
@@ -187,15 +216,23 @@ fun main(args: Array<String>) {
                     Settings.windowHeight = windowState.size.height.value.toInt()
                 }
             }
-            DiscordPresence.close()
-            player.close()
-            kotlinx.coroutines.runBlocking {
-                com.k4music.desktop.player.Downloads.close()
-                com.k4music.desktop.data.LibraryHooks.flush()
-            }
-            Settings.flush()
-            com.k4music.desktop.data.Db.close()
-            exitApplication()
+            updateJob?.cancel()
+            stopHousekeeping.set(true)
+            housekeepingThread?.interrupt()
+            visible.value = false
+            launchBackgroundShutdown(
+                shutdown = {
+                    runShutdownSteps(
+                        "Discord presence" to { DiscordPresence.close() },
+                        "Player" to { player.close() },
+                        "Downloads" to { kotlinx.coroutines.runBlocking { com.k4music.desktop.player.Downloads.close() } },
+                        "Library hooks" to { kotlinx.coroutines.runBlocking { com.k4music.desktop.data.LibraryHooks.close() } },
+                        "Settings" to { Settings.flush() },
+                        "Database" to { com.k4music.desktop.data.Db.close() }
+                    )
+                },
+                onComplete = { exitApplication() }
+            )
         }
         requestQuit = ::quit
         com.k4music.desktop.data.Maintenance.onRestart = {

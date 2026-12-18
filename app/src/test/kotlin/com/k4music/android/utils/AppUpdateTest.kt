@@ -27,4 +27,16 @@ class AppUpdateTest {
         assertNull(AppUpdate.parse("""{"tag_name":"v2.15.0","draft":true}"""))
         assertNull(AppUpdate.parse("""{"tag_name":"nightly","draft":false}"""))
     }
+
+    @Test fun `only an exact release apk from this tag is selected`() {
+        val base = "https://github.com/KartikLangwan/K4Audio/releases"
+        val json = """{"tag_name":"v2.15.0","html_url":"https://github.com/someone/else","assets":[null,
+            {"name":"K4Audio-v2.15.0-DEBUG.apk","browser_download_url":"$base/download/v2.15.0/K4Audio-v2.15.0-DEBUG.apk"},
+            {"name":"K4Audio-v2.15.0-RELEASE.apk","browser_download_url":"$base/download/v2.16.0/K4Audio-v2.15.0-RELEASE.apk"},
+            {"name":"K4Audio-v2.15.0-RELEASE.apk","browser_download_url":"$base/download/v2.15.0/K4Audio-v2.15.0-RELEASE.apk"}]}"""
+        val release = AppUpdate.parse(json)!!
+        assertEquals("$base/tag/v2.15.0", release.pageUrl)
+        assertEquals("$base/download/v2.15.0/K4Audio-v2.15.0-RELEASE.apk", release.apkUrl)
+        assertNull(AppUpdate.parse(json.replace("v2.15.0-RELEASE.apk", "v2.14.0-RELEASE.apk"))!!.apkUrl)
+    }
 }

@@ -78,6 +78,10 @@ import com.k4music.android.ui.components.themed.CircularProgressIndicator
 import com.k4music.android.ui.components.themed.DefaultDialog
 import com.k4music.android.ui.components.themed.Menu
 import com.k4music.android.ui.components.themed.MenuEntry
+import com.k4music.android.utils.LyricsView
+import com.k4music.android.utils.hasDevanagari
+import com.k4music.android.utils.romanizeHindi
+import com.k4music.android.utils.translateLinesToEnglish
 import com.k4music.android.ui.components.themed.TextField
 import com.k4music.android.ui.components.themed.TextFieldDialog
 import com.k4music.android.ui.components.themed.TextPlaceholder
@@ -118,6 +122,16 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 private const val UPDATE_DELAY = 50L
+
+/** Lines as the reader chose: as written, Hinglish (on the device) or the English meaning (fetched once). */
+@Composable
+private fun rememberShownLines(lines: List<String>, view: LyricsView, hindi: Boolean): List<String> {
+    var english by remember(lines) { mutableStateOf<List<String>?>(null) }
+    if (hindi && view == LyricsView.English) LaunchedEffect(lines) { english = translateLinesToEnglish(lines) }
+    if (!hindi || view == LyricsView.Original) return lines
+    val roman = remember(lines) { lines.map(::romanizeHindi) }
+    return if (view == LyricsView.English) english ?: roman else roman
+}
 
 @Composable
 fun Lyrics(
@@ -169,6 +183,8 @@ fun Lyrics(
         if (showSynchronizedLyrics) lyrics?.synced else lyrics?.fixed
     }
     var invalidLrc by remember(text) { mutableStateOf(false) }
+    var lyricsView by rememberSaveable { mutableStateOf(LyricsView.Original) }
+    val hindi = remember(lyrics) { hasDevanagari(lyrics?.fixed) || hasDevanagari(lyrics?.synced) }
 
     DisposableEffect(shouldKeepScreenAwake) {
         view.keepScreenOn = shouldKeepScreenAwake
@@ -439,6 +455,7 @@ fun Lyrics(
                     }
                 }
 
+                val shownSentences = rememberShownLines(remember(sentenceList) { sentenceList.map { it.second } }, lyricsView, hindi)
                 if (synchronizedLyrics != null) LazyColumn(
                     state = lazyListState,
                     userScrollEnabled = true,
@@ -454,7 +471,8 @@ fun Lyrics(
                     itemsIndexed(
                         items = sentenceList,
                         key = { index, (timeMs, _) -> "$index-$timeMs" }
-                    ) { index, (timeMs, sentence) ->
+                    ) { index, (timeMs, original) ->
+                        val sentence = shownSentences.getOrElse(index) { original }
                         val isCurrent = index == synchronizedLyrics.index
                         val scale by animateFloatAsState(
                             targetValue = if (isCurrent) 1.04f else 1.0f,
@@ -517,7 +535,7 @@ fun Lyrics(
                     }
                 }
             } else BasicText(
-                text = lyrics?.fixed.orEmpty(),
+                text = rememberShownLines(remember(lyrics) { lyrics?.fixed.orEmpty().split('\n') }, lyricsView, hindi).joinToString("\n"),
                 style = typography.xs.center.medium.color(colorPalette.onOverlay),
                 modifier = Modifier
                     .verticalFadingEdge()
@@ -582,6 +600,19 @@ fun Lyrics(
                                         onClick = {
                                             menuState.hide()
                                             setShouldShowSynchronizedLyrics(!shouldShowSynchronizedLyrics)
+                                        }
+                                    )
+
+                                    if (hindi) MenuEntry(
+                                        icon = R.drawable.globe,
+                                        text = when (lyricsView) {
+                                            LyricsView.Original -> "Show in Hinglish (Roman letters)"
+                                            LyricsView.Hinglish -> "Show the English meaning"
+                                            LyricsView.English -> "Show in Hindi"
+                                        },
+                                        onClick = {
+                                            menuState.hide()
+                                            lyricsView = LyricsView.entries[(lyricsView.ordinal + 1) % LyricsView.entries.size]
                                         }
                                     )
 

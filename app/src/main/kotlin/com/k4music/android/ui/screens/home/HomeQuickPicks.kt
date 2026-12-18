@@ -333,7 +333,8 @@ fun QuickPicks(
                         stringResource(category.subtitle),
                         Color(category.color),
                         { onBrowseCategory(category.query) },
-                        Modifier.width(150.dp)
+                        Modifier.width(150.dp),
+                        art = category.art
                     )
                 }
             }
@@ -403,15 +404,16 @@ private fun K4Song.toWatchItem() = Innertube.SongItem(
     thumbnail = artworkUri?.let { Thumbnail(url = it, height = null, width = null) }
 )
 
-/** Daily-rotating Indian seed queries so a fresh home always shows Indian songs. */
+/** Daily-rotating Indian seed queries so a fresh home shows this year's songs, not evergreen lists. */
+private val homeYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
 internal val indiaHomeQueries = listOf(
-    "Top Bollywood Songs",
-    "Arijit Singh Hit Songs",
-    "Latest Punjabi Songs",
-    "90s Hindi Evergreen Songs",
-    "Shreya Ghoshal Hits",
-    "Hindi Lofi Songs",
-    "New Hindi Movie Songs"
+    "New Hindi songs $homeYear",
+    "Trending Punjabi songs $homeYear",
+    "Latest Bollywood hits $homeYear",
+    "New Hindi movie songs $homeYear",
+    "Trending Haryanvi songs $homeYear",
+    "New English pop hits $homeYear",
+    "Viral Hindi songs $homeYear"
 )
 
 /** Pure picker (testable): which Indian query seeds home on this day of year. */

@@ -1,5 +1,9 @@
 package com.k4music.android.ui.components
 
+import com.k4music.android.preferences.AppearancePreferences
+import com.k4music.android.ui.theme.GlassLevel
+import com.k4music.android.ui.theme.K4Radius
+import com.k4music.android.ui.theme.K4Spacing
 import com.k4music.android.ui.theme.brandBrush
 import com.k4music.android.ui.theme.k4GlassSurface
 import androidx.annotation.DrawableRes
@@ -32,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -46,7 +51,7 @@ import coil3.compose.AsyncImage
 import com.k4music.app.R
 import com.k4music.core.ui.LocalAppearance
 
-private val ArtworkShape = RoundedCornerShape(12.dp)
+private val ArtworkShape = RoundedCornerShape(K4Radius.sm)
 private val LocalCoverArt = intArrayOf(
     R.drawable.k4_cover_spectrum,
     R.drawable.k4_cover_bluehour,
@@ -88,7 +93,7 @@ fun MusicSectionTitle(
 ) {
     val palette = LocalAppearance.current.colorPalette
     Row(
-        modifier.fillMaxWidth().padding(top = 16.dp, bottom = 6.dp),
+        modifier.fillMaxWidth().padding(top = K4Spacing.md, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -121,12 +126,18 @@ fun FeaturedMusicCard(
     @DrawableRes actionIcon: Int = R.drawable.play
 ) {
     val palette = LocalAppearance.current.colorPalette
+    val liquidGlass = AppearancePreferences.liquidGlass
     Row(
         modifier
             .fillMaxWidth()
-            .k4GlassSurface(palette.accent, palette.isDark, 20.dp)
-            .padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+            .k4GlassSurface(
+                palette.accent, palette.isDark, radius = K4Radius.md,
+                level = GlassLevel.Nested,
+                sheen = liquidGlass && AppearancePreferences.glassSheen,
+                alphaOverride = if (liquidGlass) null else 1f
+            )
+            .padding(K4Spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(K4Spacing.md),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -153,7 +164,7 @@ fun FeaturedMusicCard(
                 Text(action, Modifier.padding(start = 6.dp), maxLines = 1)
             }
         }
-        MusicArtwork(artwork, Modifier.size(112.dp), shape = RoundedCornerShape(16.dp), fallbackSeed = title.hashCode())
+        MusicArtwork(artwork, Modifier.size(112.dp), shape = RoundedCornerShape(K4Radius.md), fallbackSeed = title.hashCode())
     }
 }
 
@@ -176,7 +187,7 @@ fun MusicTile(
     Column(
         Modifier
             .width(size)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(K4Radius.sm))
             .combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick, onLongClick = onLongClick),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -224,9 +235,15 @@ fun MusicTile(
 @Composable
 fun MusicShortcut(title: String, @DrawableRes icon: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalAppearance.current.colorPalette
+    val liquidGlass = AppearancePreferences.liquidGlass
     Row(
         modifier
-            .k4GlassSurface(palette.accent, palette.isDark, 16.dp)
+            .k4GlassSurface(
+                palette.accent, palette.isDark, radius = K4Radius.md,
+                level = GlassLevel.Nested,
+                sheen = liquidGlass && AppearancePreferences.glassSheen,
+                alphaOverride = if (liquidGlass) null else 1f
+            )
             .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = 62.dp)
             .padding(horizontal = 14.dp),
@@ -236,7 +253,7 @@ fun MusicShortcut(title: String, @DrawableRes icon: Int, onClick: () -> Unit, mo
         Box(
             Modifier
                 .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(K4Radius.sm))
                 .background(palette.accent.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center
         ) {
@@ -253,20 +270,25 @@ fun MusicShortcut(title: String, @DrawableRes icon: Int, onClick: () -> Unit, mo
 }
 
 @Composable
-fun BrowseCategoryCard(title: String, subtitle: String, color: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun BrowseCategoryCard(title: String, subtitle: String, color: Color, onClick: () -> Unit, modifier: Modifier = Modifier, @DrawableRes art: Int? = null) {
     val palette = LocalAppearance.current.colorPalette
-    Column(
+    Box(
         modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(K4Radius.md))
             .background(palette.background1)
             .background(Brush.linearGradient(listOf(color.copy(alpha = .38f), color.copy(alpha = .06f))))
             .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = 92.dp)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = palette.text, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // A small shaded picture in the corner (webp, ~3 KB), tilted like a sticker.
+        if (art != null) Image(
+            painterResource(art), null,
+            Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 2.dp).size(46.dp).rotate(14f)
+        )
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = palette.text, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotBlank()) Text(subtitle, Modifier.padding(end = if (art != null) 36.dp else 0.dp), style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -274,11 +296,12 @@ fun BrowseCategoryCard(title: String, subtitle: String, color: Color, onClick: (
 fun MusicEmptyState(title: String, message: String, @DrawableRes icon: Int = R.drawable.musical_notes, action: String? = null, onAction: () -> Unit = {}) {
     val palette = LocalAppearance.current.colorPalette
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
+        Modifier.fillMaxWidth().padding(horizontal = K4Spacing.lg, vertical = K4Spacing.xl),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
+        if (icon == R.drawable.musical_notes) Image(painterResource(R.drawable.art_music), null, Modifier.size(72.dp))
+        else Box(
             Modifier.size(64.dp).clip(CircleShape).background(palette.accent.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {

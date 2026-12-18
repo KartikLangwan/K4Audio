@@ -43,4 +43,14 @@ object AppearancePreferences : GlobalPreferencesHolder() {
     var autoPip by boolean(false)
     var openPlayer by boolean(true)
     var accentColorHex by string("#F5F5F5")
+    var liquidGlass by boolean(true)
+    var glassBlurLevel by enum(GlassBlurLevel.Standard)
+    var glassSheen by boolean(true)
+    var reduceMotion by boolean(false)
+    var compactRows by boolean(false)
+}
+
+enum class GlassBlurLevel {
+    Subtle,
+    Standard
 }

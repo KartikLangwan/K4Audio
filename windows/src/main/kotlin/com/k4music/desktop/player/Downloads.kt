@@ -25,12 +25,23 @@ import java.util.Properties
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
+/** Immutable insertion-ordered map retaining only its most recently added entries. */
+internal fun <K, V> boundedLatest(current: Map<K, V>, key: K, value: V, capacity: Int): Map<K, V> {
+    require(capacity > 0)
+    return LinkedHashMap(current).apply {
+        remove(key)
+        put(key, value)
+        while (size > capacity) entries.iterator().run { next(); remove() }
+    }
+}
+
 /**
  * Offline songs. A download resolves the stream exactly like playback (so it gets the same
  * fallbacks), writes to `<id>.part` and renames on success; a broken download never shows as done.
  */
 object Downloads {
     private const val PARALLEL = 4
+    private const val FAILED_LIMIT = 128
     private val dir get() = AppPaths.downloads
     private val index by lazy { DownloadIndex(dir) }
     private val scopeJob = SupervisorJob()
@@ -102,7 +113,7 @@ object Downloads {
                 throw e
             } catch (e: Exception) {
                 AppLog.w("Downloads", "Download failed for ${track.id}", e)
-                _failed.update { it + (track.id to Failed(track, e.message ?: "Download failed")) }
+                _failed.update { boundedLatest(it, track.id, Failed(track, e.message ?: "Download failed"), FAILED_LIMIT) }
             } finally {
                 synchronized(this@Downloads) {
                     if (jobs.remove(track.id, kotlin.coroutines.coroutineContext[Job])) {

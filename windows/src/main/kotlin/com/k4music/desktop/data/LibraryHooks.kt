@@ -13,22 +13,34 @@ import com.k4music.desktop.player.RadioSeed
 import com.k4music.providers.innertube.requests.nextPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancelAndJoin
 
 /** Connects playback to the library: songs played are saved, history and play time recorded. */
+@OptIn(ExperimentalCoroutinesApi::class)
 object LibraryHooks {
     private const val MIN_LISTEN_MS = 10_000L
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scopeJob = SupervisorJob()
+    private val scope = CoroutineScope(scopeJob + Dispatchers.IO)
     private val writeJob = SupervisorJob()
-    private val writes = CoroutineScope(writeJob + Dispatchers.IO)
+    // Room writes are serialized; in particular two quick like toggles must not commit out of order.
+    private val writes = CoroutineScope(writeJob + Dispatchers.IO.limitedParallelism(1))
 
     /** Called after playback has stopped emitting history and before Room closes. */
     suspend fun flush() {
         writeJob.children.toList().forEach { it.join() }
+    }
+
+    /** Stops the eager favorites observer and drains writes before the database closes. */
+    suspend fun close() {
+        scopeJob.cancelAndJoin()
+        flush()
+        writeJob.cancelAndJoin()
     }
 
     /** Ids of liked songs, kept current so menus and the player bar never wait on the database. */
@@ -37,15 +49,12 @@ object LibraryHooks {
         .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptySet())
 
     /** Last click per song (value, time) until the favorites flow catches up, so fast double clicks apply in order. */
-    private val pendingLikes = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, Long>>()
+    private val pendingLikes = PendingLikeCache()
 
     fun toggleLike(track: Track) {
         // The database flow lags a click, so a click within 2 s inverts the last intended value; after that
         // the flow is the truth again (it may have changed elsewhere, or a write may have failed).
-        val now = System.currentTimeMillis()
-        val recent = pendingLikes[track.id]?.takeIf { now - it.second < 2_000 }?.first
-        val like = !(recent ?: (track.id in liked.value))
-        pendingLikes[track.id] = like to now
+        val like = pendingLikes.toggle(track.id, track.id in liked.value)
         writes.launch { safely { Db.library.toggleLike(track, like) } }
     }
 

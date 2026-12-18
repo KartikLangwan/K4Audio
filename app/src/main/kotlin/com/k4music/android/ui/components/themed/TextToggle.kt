@@ -3,7 +3,6 @@ package com.k4music.android.ui.components.themed
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -38,7 +37,6 @@ fun TextToggle(
             .clickable(onClick = toggleState)
             .background(colorPalette.background1)
             .padding(horizontal = 16.dp, vertical = 8.dp)
-            .animateContentSize()
     ) {
         BasicText(
             text = "$name ",

@@ -15,7 +15,7 @@ internal class DownloadIndex(private val directory: File) {
         if (source.isFile) try { source.inputStream().use(properties::load) }
         catch (error: Exception) {
             properties.clear()
-            com.k4music.desktop.AppLog.w("Downloads", "Unreadable index preserved at $source", error)
+            com.k4music.desktop.AppLog.w("Downloads", "Unreadable index preserved at ${source.name}", error)
         }
     }
 

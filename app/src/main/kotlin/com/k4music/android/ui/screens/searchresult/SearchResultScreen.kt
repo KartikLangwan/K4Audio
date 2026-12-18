@@ -4,14 +4,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.k4music.android.LocalPlayerServiceBinder
+import com.k4music.android.k4.SpotifyApi
+import com.k4music.android.k4.isSpotifyKey
 import com.k4music.android.k4.searchSaavnSongs
+import com.k4music.android.k4.spotifySongsFromLink
 import com.k4music.android.k4.toSongItem
+import com.k4music.android.k4.toSpotifySongItem
 import com.k4music.app.R
 import com.k4music.android.preferences.UIStatePreferences
 import com.k4music.android.ui.components.LocalMenuState
@@ -45,6 +50,7 @@ import com.k4music.providers.innertube.models.bodies.ContinuationBody
 import com.k4music.providers.innertube.models.bodies.SearchBody
 import com.k4music.providers.innertube.requests.searchPage
 import com.k4music.providers.innertube.utils.from
+import java.io.IOException
 
 @Route
 @Composable
@@ -57,6 +63,8 @@ fun SearchResultScreen(query: String, onSearchAgain: () -> Unit) {
 
     PersistMapCleanup(prefix = "searchResults/$query/")
 
+    val isSpotifyLink = remember(query) { SpotifyApi.parseLink(query) != null }
+
     val [currentMediaId, playing] = playingSong(binder)
 
     RouteHandler {
@@ -65,7 +73,7 @@ fun SearchResultScreen(query: String, onSearchAgain: () -> Unit) {
         Content {
             val headerContent: @Composable (textButton: (@Composable () -> Unit)?) -> Unit = {
                 Header(
-                    title = query,
+                    title = if (isSpotifyLink) stringResource(R.string.spotify_link) else query,
                     modifier = Modifier.pointerInput(Unit) {
                         detectTapGestures {
                             persistMap?.clean("searchResults/$query/")
@@ -94,6 +102,14 @@ fun SearchResultScreen(query: String, onSearchAgain: () -> Unit) {
                         0 -> ItemsPage(
                             tag = "searchResults/$query/songs",
                             provider = { continuation ->
+                                // A pasted Spotify link is a collection, not a search query.
+                                if (continuation == null && SpotifyApi.parseLink(query) != null) {
+                                    val songs = spotifySongsFromLink(query).map { it.toSpotifySongItem() }
+                                    // An empty fetch is a failed load (offline/blocked/bad link), not "no results":
+                                    // surface the retry state instead of a dead end.
+                                    if (songs.isEmpty()) return@ItemsPage Result.failure(IOException("Spotify link returned no songs"))
+                                    return@ItemsPage Result.success(Innertube.ItemsPage(songs, null))
+                                }
                                 val yt = if (continuation == null) Innertube.searchPage(
                                     body = SearchBody(
                                         query = query,
@@ -133,7 +149,8 @@ fun SearchResultScreen(query: String, onSearchAgain: () -> Unit) {
                                         onClick = {
                                             binder?.stopRadio()
                                             binder?.player?.forcePlay(song.asMediaItem)
-                                            binder?.setupRadio(song.info?.endpoint)
+                                            // Spotify keys are not YouTube ids; radio cannot seed from them.
+                                            if (!isSpotifyKey(song.key)) binder?.setupRadio(song.info?.endpoint)
                                         }
                                     ),
                                     isPlaying = playing && currentMediaId == song.key
@@ -147,6 +164,8 @@ fun SearchResultScreen(query: String, onSearchAgain: () -> Unit) {
                         1 -> ItemsPage(
                             tag = "searchResults/$query/albums",
                             provider = { continuation ->
+                                // A Spotify link is a song collection; the other tabs have no meaning for it.
+                                if (continuation == null && isSpotifyLink) return@ItemsPage Result.success(Innertube.ItemsPage<Innertube.AlbumItem>(null, null))
                                 if (continuation == null) {
                                     Innertube.searchPage(
                                         body = SearchBody(
@@ -179,6 +198,7 @@ fun SearchResultScreen(query: String, onSearchAgain: () -> Unit) {
                         2 -> ItemsPage(
                             tag = "searchResults/$query/artists",
                             provider = { continuation ->
+                                if (continuation == null && isSpotifyLink) return@ItemsPage Result.success(Innertube.ItemsPage<Innertube.ArtistItem>(null, null))
                                 if (continuation == null) {
                                     Innertube.searchPage(
                                         body = SearchBody(
@@ -212,6 +232,7 @@ fun SearchResultScreen(query: String, onSearchAgain: () -> Unit) {
                         3 -> ItemsPage(
                             tag = "searchResults/$query/videos",
                             provider = { continuation ->
+                                if (continuation == null && isSpotifyLink) return@ItemsPage Result.success(Innertube.ItemsPage<Innertube.VideoItem>(null, null))
                                 if (continuation == null) Innertube.searchPage(
                                     body = SearchBody(
                                         query = query,
@@ -258,6 +279,7 @@ fun SearchResultScreen(query: String, onSearchAgain: () -> Unit) {
                         4 -> ItemsPage(
                             tag = "searchResults/$query/playlists",
                             provider = { continuation ->
+                                if (continuation == null && isSpotifyLink) return@ItemsPage Result.success(Innertube.ItemsPage<Innertube.PlaylistItem>(null, null))
                                 if (continuation == null) Innertube.searchPage(
                                     body = SearchBody(
                                         query = query,

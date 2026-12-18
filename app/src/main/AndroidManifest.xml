@@ -15,6 +15,16 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!--
+      Restored (regression audit B3). Grep proof that audio-effect APIs are still in use without
+      it: android.media.audiofx.{AudioEffect,Equalizer,BassBoost,Virtualizer,PresetReverb} in
+      service/AudioEffects.kt, LoudnessEnhancer in service/PlayerService.kt, and the
+      ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL / OPEN_AUDIO_EFFECT_CONTROL_SESSION flow in
+      utils/PlayerState.kt and core/ui Bundle.kt. No setStreamVolume/setMode calls exist. Effects
+      are created on the player's own session, which the docs do not gate, but several OEM effect
+      stacks and the control-panel flow expect this permission; it is normal-level and costs
+      nothing at install time.
+    -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"
@@ -55,6 +65,7 @@
         android:label="${appName}"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="false"
+        android:usesCleartextTraffic="false"
         android:theme="@style/Theme.K4Audio"
         android:appCategory="audio"
         tools:ignore="UnusedAttribute">
@@ -131,12 +142,6 @@
                     tools:ignore="IntentFilterUniqueDataAttributes" />
 
                 <data
-                    android:host="youtu.be"
-                    android:pathPrefix="/"
-                    android:scheme="https"
-                    tools:ignore="IntentFilterUniqueDataAttributes" />
-
-                <data
                     android:host="music.youtube.com"
                     android:pathPrefix="/channel"
                     android:scheme="https"
@@ -159,6 +164,50 @@
                     android:pathPrefix="/c"
                     android:scheme="https"
                     tools:ignore="IntentFilterUniqueDataAttributes" />
+
+                <data android:host="youtube.com" />
+                <data android:pathPrefix="/shorts/" />
+                <data android:pathPrefix="/live/" />
+                <data android:pathPrefix="/embed/" />
+            </intent-filter>
+
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="youtu.be" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="open.spotify.com"
+                    android:pathPrefix="/track/"
+                    android:scheme="https" />
+                <data
+                    android:host="open.spotify.com"
+                    android:pathPrefix="/album/"
+                    android:scheme="https" />
+                <data
+                    android:host="open.spotify.com"
+                    android:pathPrefix="/playlist/"
+                    android:scheme="https" />
+                <data
+                    android:host="play.spotify.com"
+                    android:pathPrefix="/track/"
+                    android:scheme="https" />
+                <data
+                    android:host="play.spotify.com"
+                    android:pathPrefix="/album/"
+                    android:scheme="https" />
+                <data
+                    android:host="play.spotify.com"
+                    android:pathPrefix="/playlist/"
+                    android:scheme="https" />
             </intent-filter>
 
             <intent-filter>

@@ -26,6 +26,8 @@ import com.k4music.android.utils.forceSeekToNext
 import com.k4music.android.utils.forceSeekToPrevious
 import com.k4music.android.utils.intent
 import com.k4music.core.data.utils.CallValidator
+import com.k4music.core.data.utils.redactedStackTrace
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.cancellable
@@ -43,36 +45,48 @@ import kotlinx.coroutines.SupervisorJob
 import android.util.Log
 
 class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
-    private val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + CoroutineExceptionHandler { _, error -> Log.e("K4Audio", "Unhandled background error", error) })
-    private var lastSongs = emptyList<Song>()
+    private val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + CoroutineExceptionHandler { _, error -> Log.e("K4Audio", "Unhandled background error (${error.javaClass.simpleName})") })
+    @Volatile private var lastSongs = emptyList<Song>()
 
-    private var bound = false
+    private var playerBindingRequested = false
 
     private val callValidator by lazy {
         CallValidator(applicationContext, R.xml.allowed_media_browser_callers)
     }
 
     override fun onDestroy() {
-        if (bound) unbindService(this)
+        if (playerBindingRequested) runCatching { unbindService(this) }
+        playerBindingRequested = false
         coroutineScope.cancel()
         super.onDestroy()
     }
 
     override fun onServiceConnected(className: ComponentName, service: IBinder) {
         if (service !is PlayerService.Binder) return
-        bound = true
         sessionToken = service.mediaSession.sessionToken
         service.mediaSession.setCallback(SessionCallback(service))
     }
 
-    override fun onServiceDisconnected(name: ComponentName) = Unit
+    override fun onServiceDisconnected(name: ComponentName) {
+        // The binding still exists here (the framework keeps it for auto-reconnect), so the flag
+        // must stay set: clearing it let a later onGetRoot bind a second connection that onDestroy
+        // unbinds only once, leaking a ServiceConnection for the life of the process.
+    }
+
+    override fun onBindingDied(name: ComponentName) {
+        // This binding is dead for good: drop it so the next onGetRoot can bind a fresh one.
+        if (playerBindingRequested) runCatching { unbindService(this) }
+        playerBindingRequested = false
+    }
 
     override fun onGetRoot(
         clientPackageName: String,
         clientUid: Int,
         rootHints: Bundle?
     ) = if (callValidator.canCall(clientPackageName, clientUid)) {
-        bindService(intent<PlayerService>(), this, BIND_AUTO_CREATE)
+        if (!playerBindingRequested) {
+            playerBindingRequested = bindService(intent<PlayerService>(), this, BIND_AUTO_CREATE)
+        }
         BrowserRoot(
             MediaId.ROOT.id,
             Bundle().apply { putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 1) }
@@ -87,7 +101,10 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
         result.detach()
         coroutineScope.launch {
             val children = runCatching { children(parentId) }
-                .onFailure { Log.w("MediaBrowser", "Unable to load $parentId", it) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    Log.w("MediaBrowser", "Unable to load children (${it.javaClass.simpleName})\n${it.redactedStackTrace()}")
+                }
                 .getOrElse { mutableListOf() }
             withContext(Dispatchers.Main) { result.sendResult(children) }
         }

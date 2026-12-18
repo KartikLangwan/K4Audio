@@ -103,7 +103,10 @@ import com.k4music.android.utils.KeyedCrossfade
 import com.k4music.android.utils.LocalMonetCompat
 import com.k4music.android.utils.asMediaItem
 import com.k4music.android.utils.collectProvidedBitmapAsState
+import com.k4music.android.k4.spotifySongsFromLink
+import com.k4music.android.k4.toSpotifySongItem
 import com.k4music.android.utils.forcePlay
+import com.k4music.android.utils.forcePlayFromBeginning
 import com.k4music.android.utils.intent
 import com.k4music.android.utils.invokeOnReady
 import com.k4music.android.utils.isInPip
@@ -115,6 +118,7 @@ import com.k4music.android.utils.toast
 import com.k4music.compose.persist.LocalPersistMap
 import com.k4music.compose.persist.PersistMap
 import com.k4music.compose.preferences.PreferencesHolder
+import com.k4music.core.data.utils.redactedStackTrace
 import com.k4music.core.ui.Darkness
 import com.k4music.core.ui.Dimensions
 import com.k4music.core.ui.LocalAppearance
@@ -161,9 +165,12 @@ import kotlinx.coroutines.CancellationException
 import java.io.File
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
+import com.k4music.providers.innertube.youtubeLink
+import com.k4music.providers.innertube.youtubeVideoId
 
 private const val TAG = "MainActivity"
-private val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + CoroutineExceptionHandler { _, error -> Log.e("K4Audio", "Unhandled background error", error) })
+private val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + CoroutineExceptionHandler { _, error -> Log.e("K4Audio", "Unhandled background error (${error.javaClass.simpleName})\n${error.redactedStackTrace()}") })
 
 // Viewmodel in order to avoid recreating the entire Player state (WORKAROUND)
 class MainViewModel : ViewModel() {
@@ -208,12 +215,12 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
         if (serviceBound || !vm.ready) return
         serviceBound = runCatching {
             bindService(intent<PlayerService>(), serviceConnection, BIND_AUTO_CREATE)
-        }.onFailure { Log.e(TAG, "Unable to bind playback service", it) }.getOrDefault(false)
+        }.onFailure { Log.e(TAG, "Unable to bind playback service\n${it.redactedStackTrace()}") }.getOrDefault(false)
     }
 
     private fun releaseService() {
         if (serviceBound) runCatching { unbindService(serviceConnection) }
-            .onFailure { Log.w(TAG, "Unable to release playback binding", it) }
+            .onFailure { Log.w(TAG, "Unable to release playback binding\n${it.redactedStackTrace()}") }
         serviceBound = false
         vm.binder = null
     }
@@ -229,7 +236,7 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
         } catch (error: Exception) {
             // WAL files contain committed transactions. Let SQLite recover them; never delete
             // journals or rebuild a library in response to an arbitrary startup error.
-            Log.e(TAG, "Library startup failed; database and journals preserved", error)
+            Log.e(TAG, "Library startup failed; database and journals preserved\n${error.redactedStackTrace()}")
             vm.startupError = getString(R.string.library_startup_error)
         }
     }
@@ -254,7 +261,7 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
             )
             _monet?.updateMonetColors()
         } catch (e: Exception) {
-            Log.e(TAG, "MonetCompat unavailable, skipping dynamic colors", e)
+            Log.e(TAG, "MonetCompat unavailable, skipping dynamic colors\n${e.redactedStackTrace()}")
             _monet = null
         }
         // Always render immediately; media permissions and wallpaper colors are optional.
@@ -481,7 +488,7 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
 
     @Suppress("CyclomaticComplexMethod")
     private fun handleIntent(intent: Intent) = lifecycleScope.launch(CoroutineExceptionHandler { _, error ->
-        Log.e(TAG, "Unable to open external request", error)
+        Log.e(TAG, "Unable to open external request (${error.javaClass.simpleName})\n${error.redactedStackTrace()}")
         toast(getString(R.string.error_message))
     }) {
         val extras = intent.extras?.activityIntentBundle
@@ -563,6 +570,9 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
     }
 }
 
+private var pendingExternalLink: Job? = null
+
+@Synchronized
 @Suppress("CyclomaticComplexMethod")
 context(context: Context)
 fun handleUrl(
@@ -570,13 +580,30 @@ fun handleUrl(
     binder: PlayerService.Binder?
 ) {
     val host = uri.host?.lowercase()
-    if (host == null || !(host == "youtu.be" || host == "youtube.com" || host.endsWith(".youtube.com"))) {
+    pendingExternalLink?.cancel()
+    if (host == "open.spotify.com" || host == "play.spotify.com" || uri.scheme == "spotify") {
+        // Spotify link: fetch the collection and play it (streams resolve via JioSaavn/YouTube).
+        pendingExternalLink = coroutineScope.launch {
+            val songs = spotifySongsFromLink(uri.toString())
+            if (songs.isEmpty() || binder == null) {
+                withContext(Dispatchers.Main) { context.toast(context.getString(R.string.error_url, uri)) }
+            } else {
+                // The player lives on the main thread: setMediaItems from Dispatchers.IO throws.
+                withContext(Dispatchers.Main) {
+                    binder.stopRadio()
+                    binder.player.forcePlayFromBeginning(songs.map { it.toSpotifySongItem().asMediaItem })
+                }
+            }
+        }
+        return
+    }
+    if (youtubeLink(uri.toString()) == null) {
         coroutineScope.launch { withContext(Dispatchers.Main) { context.toast(context.getString(R.string.error_url, uri)) } }
         return
     }
-    val path = uri.pathSegments.firstOrNull()
+    val path = uri.pathSegments.firstOrNull().takeUnless { host == "youtu.be" }
 
-    coroutineScope.launch {
+    pendingExternalLink = coroutineScope.launch {
         when (path) {
             "search" -> uri.getQueryParameter("q")?.let { query ->
                 searchResultRoute.ensureGlobal(query)
@@ -607,24 +634,17 @@ fun handleUrl(
                 artistRoute.ensureGlobal(channelId)
             }
 
-            else -> when {
-                path == "watch" -> uri.getQueryParameter("v")
-
-                uri.host == "youtu.be" -> path
-
-                else -> {
-                    withContext(Dispatchers.Main) {
+            else -> {
+                val videoId = youtubeVideoId(uri.toString())
+                val song = videoId?.let { Innertube.song(it)?.getOrNull() }
+                withContext(Dispatchers.Main) {
+                    if (videoId == null || song == null || binder == null) {
                         context.toast(context.getString(R.string.error_url, uri))
-                    }
-                    null
-                }
-            }?.let { videoId ->
-                Innertube.song(videoId)?.getOrNull()?.let { song ->
-                    withContext(Dispatchers.Main) {
-                        binder?.stopRadio()
-                        binder?.player?.forcePlay(song.asMediaItem)
+                    } else {
+                        binder.stopRadio()
+                        binder.player.forcePlay(song.asMediaItem)
                         // Like tapping a song: similar songs follow, instead of this one looping alone.
-                        binder?.setupRadio(NavigationEndpoint.Endpoint.Watch(videoId = videoId))
+                        binder.setupRadio(NavigationEndpoint.Endpoint.Watch(videoId = videoId))
                     }
                 }
             }
@@ -691,11 +711,12 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         }
         MonetCompat.debugLog = BuildConfig.DEBUG
         runCatching { MonetCompat.enablePaletteCompat() }
-            .onFailure { Log.w(TAG, "Wallpaper palette unavailable", it) }
+            .onFailure { Log.w(TAG, "Wallpaper palette unavailable\n${it.redactedStackTrace()}") }
         ServiceNotifications.createAll()
     }
 
     override fun newImageLoader(context: PlatformContext) = ImageLoader.Builder(this)
+        .components { add(com.k4music.android.utils.LocalArtworkFetcher) }
         .crossfade(true)
         .memoryCache {
             MemoryCache.Builder()
@@ -741,7 +762,11 @@ object Dependencies {
 
     fun upgradeYoutubeDl(packageName: String = "yt-dlp"): Boolean {
         val success = runCatching { module.callAttr("upgrade", packageName) }
-            .also { it.exceptionOrNull()?.printStackTrace() }
+            .also { result ->
+                result.exceptionOrNull()?.let { error ->
+                    Log.w("Python", "Upgrading $packageName failed (${error.javaClass.simpleName})\n${error.redactedStackTrace()}")
+                }
+            }
             .isSuccess
         if (!success) Log.e("Python", "Upgrading $packageName resulted in non-zero exit code!")
         return success

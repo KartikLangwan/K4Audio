@@ -23,6 +23,7 @@ import com.k4music.android.utils.ActionReceiver
 import com.k4music.android.utils.download
 import com.k4music.android.utils.intent
 import com.k4music.android.utils.toast
+import com.k4music.core.data.utils.redactedStackTrace
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -50,7 +52,7 @@ private val executor = Executors.newCachedThreadPool()
 private val coroutineScope = CoroutineScope(
     executor.asCoroutineDispatcher() +
         SupervisorJob() +
-        CoroutineExceptionHandler { _, error -> Log.e("K4Audio", "Unhandled background error", error) } +
+        CoroutineExceptionHandler { _, error -> Log.e("K4Audio", "Unhandled background error (${error.javaClass.simpleName})\n${error.redactedStackTrace()}") } +
         CoroutineName("PrecacheService-Worker-Scope")
 )
 
@@ -69,6 +71,7 @@ val downloadProgress = mutableDownloadProgress.asStateFlow()
 
 private const val DOWNLOAD_NOTIFICATION_UPDATE_INTERVAL = 1000L // default
 private const val DOWNLOAD_WORK_NAME = "precacher-work"
+private const val MAX_FAILED_DOWNLOAD_PROGRESS = 128
 
 @OptIn(UnstableApi::class)
 class PrecacheService : DownloadService(
@@ -125,7 +128,12 @@ class PrecacheService : DownloadService(
                     state = it.state
                 )
             }
-        mutableDownloadProgress.update { old -> old.filter { (id, v) -> v.failed && id !in active } + active }
+        mutableDownloadProgress.update { old ->
+            old.entries
+                .filter { (id, value) -> value.failed && id !in active }
+                .takeLast(MAX_FAILED_DOWNLOAD_PROGRESS)
+                .associate { it.key to it.value } + active
+        }
     }
 
     override fun onCreate() {
@@ -292,7 +300,6 @@ class PrecacheService : DownloadService(
 
         fun scheduleCache(context: Context, mediaItem: MediaItem) {
             if (mediaItem.isLocal) return
-            DownloadPins.add(mediaItem.mediaId) // safe from cache cleanup from the first byte
 
             val downloadRequest = DownloadRequest
                 .Builder(
@@ -309,12 +316,13 @@ class PrecacheService : DownloadService(
                     Database.insert(mediaItem)
                 }.also { if (it.isFailure) return@transaction }
 
+                DownloadPins.add(mediaItem.mediaId) // safe from cache cleanup from the first byte; only once the insert worked
                 coroutineScope.launch {
                     context.download<PrecacheService>(downloadRequest).exceptionOrNull()?.let {
                         if (it is CancellationException) throw it
 
-                        it.printStackTrace()
-                        context.toast(context.getString(R.string.error_pre_cache))
+                        Log.w("PrecacheService", "Download failed (${it.javaClass.simpleName})\n${it.redactedStackTrace()}")
+                        withContext(Dispatchers.Main) { context.toast(context.getString(R.string.error_pre_cache)) }
                     }
                 }
             }

@@ -84,4 +84,63 @@
     <string name="import_songs_added">songs added to your library</string>
     <string name="import_clear">Clear</string>
     <string name="import_retrying">Retrying…</string>
+
+    <!-- UI pass: player, queue, search, stats -->
+    <string name="clear_queue">Clear queue</string>
+    <string name="clear_queue_confirm">Remove every song except the one playing?</string>
+    <string name="spotify_link">Spotify link</string>
+    <string name="spotify_link_hint">Spotify link — press Search to load its songs</string>
+    <string name="ab_loop">A–B loop</string>
+    <string name="ab_loop_set_a">A %1$s → tap for B</string>
+    <string name="ab_loop_range">%1$s – %2$s · clear</string>
+    <string name="search_empty_hint">Type to search, or paste a Spotify or YouTube Music link.</string>
+    <plurals name="play_count_plural">
+        <item quantity="one">%1$d play</item>
+        <item quantity="other">%1$d plays</item>
+    </plurals>
+    <string name="listening_time_format">Listening time %1$s</string>
+    <string name="listening_time_minutes">%1$d min</string>
+    <string name="listening_time_hours_minutes">%1$d h %2$d min</string>
+
+    <!-- Phone-to-PC transfer (DatabaseSettings) -->
+    <string name="transfer_enter_code_title">Enter the code instead</string>
+    <string name="transfer_enter_code_description">If the camera cannot read the PC\'s QR code: copy the code with the PC\'s Copy code button and paste it here.</string>
+    <string name="transfer_code_dialog_title">Code from the PC</string>
+    <string name="transfer_code_hint">k4a1;192.168.1.5;50123;…</string>
+    <string name="transfer_send_button">Send</string>
+    <string name="transfer_confirm_title">Send library to this PC?</string>
+    <string name="transfer_confirm_message">Send your likes and playlist names to %1$s:%2$s on your network?</string>
+
+    <!-- UI redesign T1: settings search, glass & motion, advanced -->
+    <string name="settings_search_hint">Search settings</string>
+    <string name="settings_search_no_results">No settings match.</string>
+    <string name="settings_glass_title">Glass &amp; motion</string>
+    <string name="settings_glass_description">Liquid-glass panels, blur level, sheen and motion</string>
+    <string name="settings_liquid_glass">Liquid glass</string>
+    <string name="settings_liquid_glass_description">Translucent panels over the backdrop gradient; off keeps solid panels</string>
+    <string name="settings_blur_level">Blur level</string>
+    <string name="settings_blur_subtle">Subtle</string>
+    <string name="settings_blur_standard">Standard</string>
+    <string name="settings_sheen">Glass sheen</string>
+    <string name="settings_sheen_description">Diagonal light wash on glass panels</string>
+    <string name="settings_reduce_motion">Reduce motion</string>
+    <string name="settings_reduce_motion_description">Shorten animations and transitions</string>
+    <string name="settings_compact_rows">Compact rows</string>
+    <string name="settings_compact_rows_description">Use shorter settings rows</string>
+    <string name="settings_advanced_title">Advanced</string>
+    <string name="settings_advanced_description">Less-used options, collapsed by default</string>
+    <string name="settings_t3_playback">Playback</string>
+
+    <!-- UI redesign T4: settings regroup titles -->
+    <string name="settings_t4_storage">Storage</string>
+    <string name="settings_t4_privacy">Privacy</string>
+    <string name="settings_t4_privacy_history">Privacy &amp; history</string>
+
+    <!-- UI redesign T2b: settings search index (row titles that had no resource) -->
+    <string name="settings_t2b_vitune">ViTune</string>
+
+    <!-- UI fix pass: blur level scope + group header expanded/collapsed state for TalkBack -->
+    <string name="ui_fix_settings_blur_level_description">Blurs the player artwork behind lyrics and the lyrics dialog background</string>
+    <string name="ui_fix_state_expanded">Expanded</string>
+    <string name="ui_fix_state_collapsed">Collapsed</string>
 </resources>

@@ -1,0 +1,32 @@
+[package]
+name = "k4-spotify-poc"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+publish = false
+description = "Feasibility POC: authenticated full-track Spotify playback via librespot (user's own Premium account). Runtime NOT VERIFIED - see RUN.md."
+
+[lib]
+name = "k4_spotify_poc"
+path = "src/lib.rs"
+
+[[bin]]
+name = "spotify-poc"
+path = "src/main.rs"
+
+[dependencies]
+# Latest released librespot crates (0.8.0, crates.io 2025-11-10).
+# default-features = false everywhere: no rodio/cpal audio backend (needs no
+# system audio libs on windows-gnu) and no native-tls (pure-rust rustls with
+# webpki roots instead). Decoded PCM goes to our ChannelSink -> std channel.
+librespot-core = { version = "0.8.0", default-features = false, features = ["rustls-tls-webpki-roots"] }
+librespot-oauth = { version = "0.8.0", default-features = false, features = ["rustls-tls-webpki-roots"] }
+librespot-playback = { version = "0.8.0", default-features = false, features = ["rustls-tls-webpki-roots"] }
+librespot-metadata = { version = "0.8.0", default-features = false, features = ["rustls-tls-webpki-roots"] }
+
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"

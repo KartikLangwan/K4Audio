@@ -65,6 +65,7 @@ import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import com.k4music.android.Database
+import com.k4music.android.DatabaseDependency
 import com.k4music.android.Dependencies
 import com.k4music.android.MainActivity
 import com.k4music.app.R
@@ -97,10 +98,15 @@ import com.k4music.android.utils.findNextMediaItemById
 import com.k4music.android.utils.isRecoverablePlaybackFailure
 import com.k4music.android.utils.forcePlayFromBeginning
 import com.k4music.android.utils.forceSeekToNext
+import com.k4music.android.utils.playbackUri
+import com.k4music.android.utils.songArtwork
 import com.k4music.android.utils.forceSeekToPrevious
 import com.k4music.android.utils.get
 import com.k4music.android.k4.isSaavnKey
+import com.k4music.android.k4.isSpotifyKey
+import com.k4music.android.k4.SpotifyApi
 import com.k4music.android.k4.resolveSaavnStream
+import com.k4music.android.k4.resolveSpotifyStream
 import com.k4music.android.k4.StreamFallback
 import com.k4music.android.k4.parseClockToMs
 import com.k4music.android.k4.findSaavnStream
@@ -122,6 +128,7 @@ import com.k4music.android.utils.toast
 import com.k4music.compose.preferences.SharedPreferencesProperty
 import com.k4music.core.data.enums.ExoPlayerDiskCacheSize
 import com.k4music.core.data.utils.UriCache
+import com.k4music.core.data.utils.redactedStackTrace
 import com.k4music.core.ui.utils.EqualizerIntentBundleAccessor
 import com.k4music.core.ui.utils.isAtLeastAndroid10
 import com.k4music.core.ui.utils.isAtLeastAndroid12
@@ -148,6 +155,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -180,6 +188,8 @@ import kotlinx.coroutines.yield
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.IOException
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -253,7 +263,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
     private lateinit var bitmapProvider: BitmapProvider
 
-    private val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + CoroutineExceptionHandler { _, error -> Log.e("K4Audio", "Unhandled background error", error) })
+    private val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + CoroutineExceptionHandler { _, error -> Log.e("K4Audio", "Unhandled background error (${error.javaClass.simpleName})\n${error.redactedStackTrace()}") })
     private var preferenceUpdaterJob: Job? = null
     private var volumeNormalizationJob: Job? = null
     private var sponsorBlockJob: Job? = null
@@ -264,6 +274,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private var nextSongJob: Job? = null
     @Volatile private var nextSongId: String? = null
     private var positionSaveJob: Job? = null
+    private var segmentLoop by mutableStateOf<PlaybackSegment?>(null)
+    private var segmentLoopJob: Job? = null
     private var radioFetching = false
     private var queueRestored = false
     private var appOpened = false
@@ -510,7 +522,20 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         maybeSavePlayerQueue()
     }
 
+    private fun updateSegmentLoop() {
+        segmentLoopJob?.cancel()
+        val segment = segmentLoop ?: return
+        if (segment.endMs == null || !player.isPlaying) return
+        segmentLoopJob = coroutineScope.launch(Dispatchers.Main) {
+            while (player.isPlaying && segmentLoop == segment) {
+                if (!player.isPlayingAd && player.contentPosition >= segment.endMs) player.seekTo(segment.startMs)
+                delay(50)
+            }
+        }
+    }
+
     override fun onIsPlayingChanged(isPlaying: Boolean) {
+        updateSegmentLoop()
         budgetResetJob?.cancel()
         positionSaveJob?.cancel()
         if (!isPlaying) return
@@ -527,7 +552,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 delay(POSITION_SAVE_MS)
                 if (!PlayerPreferences.persistentQueue) continue
                 val position = player.currentPosition
-                query { runCatching { Database.updateQueuePosition(position) } }
+                DatabaseDependency.instance.transactionExecutor.execute {
+                    runCatching { Database.updateQueuePosition(position) }
+                }
             }
         }
         maybeCacheNextSong()
@@ -546,7 +573,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private fun continueAfterQueueEnd() {
         val last = player.currentMediaItem ?: return
         if (radio == null) {
-            if (last.isLocal || isSaavnKey(last.mediaId)) return rewindQueue()
+            // Nothing can seed a YouTube radio from a local, JioSaavn or Spotify song: with no
+            // radio loaded these rewind. With one loaded the radio keeps playing, as before.
+            if (last.isLocal || isSaavnKey(last.mediaId) || isSpotifyKey(last.mediaId)) return rewindQueue()
             radio = YouTubeRadio(videoId = last.mediaId)
         }
         maybeProcessRadio()
@@ -589,14 +618,15 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         while (source.read(buffer, 0, buffer.size) != C.RESULT_END_OF_INPUT) {
                             if (Thread.interrupted()) throw InterruptedException()
                         }
-                        Log.i(TAG, "Next song $id is ready on disk")
+                        Log.i(TAG, "Next song is ready on disk")
                     } finally {
                         runCatching { source.close() }
                     }
                 }
             }.onFailure {
-                if (it is kotlinx.coroutines.CancellationException || it.findCause<InterruptedException>() != null || it is java.io.InterruptedIOException) return@onFailure
-                Log.w(TAG, "Could not cache next song $id: $it")
+                if (it is CancellationException) throw it
+                if (it.findCause<InterruptedException>() != null || it is java.io.InterruptedIOException) return@onFailure
+                Log.w(TAG, "Could not cache next song (${it.javaClass.simpleName})\n${it.redactedStackTrace()}")
                 if (nextSongId == wanted) nextSongId = null // the next start of playback tries again
             }
         }
@@ -616,6 +646,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private fun online() = getSystemService<android.net.ConnectivityManager>()?.let { it.activeNetworkInfo?.isConnected == true } ?: true
 
     override fun onDestroy() {
+        segmentLoopJob?.cancel()
         playbackRecoveryJob?.cancel()
         runCatching { getSystemService<android.net.ConnectivityManager>()?.unregisterNetworkCallback(networkWatch) }
         // Each step on its own: one failing must not leave the player or session unreleased.
@@ -700,6 +731,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        segmentLoop = null
+        segmentLoopJob?.cancel()
         // A replaced queue gets a random shuffle order from Exo, which can place songs behind
         // the starting one where they would never play.
         if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && player.shuffleModeEnabled) {
@@ -753,7 +786,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
     override fun onPlayerError(error: PlaybackException) {
         super.onPlayerError(error)
-        Log.w(TAG, "Playback failure ${error.errorCodeName}", error)
+        Log.w(TAG, "Playback failure ${error.errorCodeName}\n${error.redactedStackTrace()}")
 
         val current = player.currentMediaItem ?: return
         if (current.isLocal) return
@@ -799,7 +832,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         )
         if (recovery == Recovery.None) return
         if (recovery == Recovery.Fallback) {
-            Log.i(TAG, "Switching $id to the JioSaavn fallback after ${error.errorCodeName}")
+            Log.i(TAG, "Switching to the JioSaavn fallback after ${error.errorCodeName}")
             // A dropped connection says nothing about the song: only a refusal may keep it on JioSaavn.
             StreamFallback.force(id, pin = error.findCause<InvalidResponseCodeException>() != null || !isRecoverablePlaybackFailure(error.errorCode, null))
         }
@@ -866,17 +899,28 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         val mediaItemIndex = player.currentMediaItemIndex
         val mediaItemPosition = player.currentPosition
 
-        transaction {
-            runCatching {
-                Database.clearQueue()
-                Database.insert(
-                    mediaItems.mapIndexed { index, mediaItem ->
-                        QueuedMediaItem(
-                            mediaItem = mediaItem,
-                            position = if (index == mediaItemIndex) mediaItemPosition else null
+        // The failure must escape runInTransaction to roll the clear back, but must never reach
+        // Room's transaction executor thread: an uncaught exception there kills the process, and
+        // the transaction{} helper has no catch between runInTransaction and that thread. So the
+        // transaction is run here and caught outside it; the previously saved queue rows survive.
+        with(DatabaseDependency.instance) {
+            transactionExecutor.execute {
+                runCatching {
+                    runInTransaction {
+                        Database.clearQueue()
+                        Database.insert(
+                            mediaItems.mapIndexed { index, mediaItem ->
+                                QueuedMediaItem(
+                                    mediaItem = mediaItem,
+                                    position = if (index == mediaItemIndex) mediaItemPosition else null
+                                )
+                            }
                         )
                     }
-                )
+                }.onFailure { error ->
+                    // The clear was rolled back with the insert, so the last good queue is intact.
+                    Log.w(TAG, "Could not save player queue (${error.javaClass.simpleName})")
+                }
             }
         }
     }
@@ -887,20 +931,24 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         transaction {
             val queue = Database.queue()
             if (queue.isEmpty()) return@transaction
-            Database.clearQueue()
 
             val index = queue
                 .indexOfFirst { it.position != null }
                 .coerceIn(0, (queue.size - 1).coerceAtLeast(0))
 
             handler.post {
+                if (player.mediaItemCount > 0 || !PlayerPreferences.persistentQueue) return@post
                 runCatching {
                     player.setMediaItems(
                         /* mediaItems = */
                         queue.map { item ->
                             item.mediaItem.buildUpon()
-                                .setUri(item.mediaItem.mediaId)
+                                .setUri(playbackUri(item.mediaItem.mediaId))
                                 .setCustomCacheKey(item.mediaItem.mediaId)
+                                .setMediaMetadata(item.mediaItem.mediaMetadata.let { metadata ->
+                                    val artwork = songArtwork(item.mediaItem.mediaId, metadata.artworkUri?.toString())?.toUri()
+                                    if (artwork == metadata.artworkUri) metadata else metadata.buildUpon().setArtworkUri(artwork).build()
+                                })
                                 .build()
                                 .apply {
                                     mediaMetadata.extras?.songBundle?.apply {
@@ -920,7 +968,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         startForeground()
                         isNotificationStarted = true
                     }
-                }.onFailure { Log.w(TAG, "Failed to restore player queue on startup", it) }
+                }.onFailure { Log.w(TAG, "Failed to restore player queue (${it.javaClass.simpleName})\n${it.redactedStackTrace()}") }
             }
         }
     }
@@ -992,6 +1040,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         }
                     }
                 }
+            }.onFailure {
+                if (it is CancellationException) throw it
+                Log.w(TAG, "Volume normalization failed (${it.javaClass.simpleName})")
             }
         }
     }
@@ -1071,7 +1122,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                             seek(nextSegment.end.inWholeMilliseconds)
                         } while (ctx.isActive)
                     }?.onFailure {
-                        it.printStackTrace()
+                        if (it is CancellationException) throw it
+                        Log.w(TAG, "SponsorBlock processing failed (${it.javaClass.simpleName})")
                     }
             }
         }
@@ -1231,12 +1283,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
 
         if (player.shouldBePlaying && !isNotificationStarted) {
-            isNotificationStarted = true
-            // Android 12+ can refuse this from the background; playback must not crash over it.
+            // Android 12+ can refuse this from the background; playback must not crash over it, and the
+            // flag is set only on success so the next event retries instead of never entering foreground.
             runCatching {
                 startForegroundService(this@PlayerService, intent<PlayerService>())
                 startForeground()
-            }.onFailure { Log.w(TAG, "Could not enter the foreground", it) }
+            }.onSuccess { isNotificationStarted = true }
+                .onFailure { Log.w(TAG, "Could not enter the foreground (${it.javaClass.simpleName})\n${it.redactedStackTrace()}") }
             makeInvincible(false)
             openEqualizer()
         } else {
@@ -1442,6 +1495,15 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         val sleepTimerMillisLeft: StateFlow<Long?>?
             get() = timerJob?.millisLeft
 
+        val playbackSegment: PlaybackSegment?
+            get() = segmentLoop
+
+        fun cyclePlaybackSegment() {
+            if (player.currentMediaItem == null || player.isPlayingAd) return
+            segmentLoop = PlaybackSegment.next(segmentLoop, player.contentPosition)
+            updateSegmentLoop()
+        }
+
         private var radioJob: Job? = null
 
         var isLoadingRadio by mutableStateOf(false)
@@ -1519,20 +1581,23 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             ).let { radioData ->
                 isLoadingRadio = true
                 radioJob = coroutineScope.launch {
-                    val items = radioData.process().let { Database.filterBlacklistedSongs(it) }
+                    try {
+                        val items = radioData.process().let { Database.filterBlacklistedSongs(it) }
 
-                    withContext(Dispatchers.Main) {
-                        if (justAdd) {
-                            // The radio's first song is usually the seed, but not always: never queue it twice.
-                            val playing = player.currentMediaItem?.mediaId
-                            player.addMediaItems(items.drop(1).filter { it.mediaId != playing })
-                        } else {
-                            player.forcePlayFromBeginning(items)
+                        withContext(Dispatchers.Main) {
+                            if (justAdd) {
+                                // The radio's first song is usually the seed, but not always: never queue it twice.
+                                val playing = player.currentMediaItem?.mediaId
+                                player.addMediaItems(items.drop(1).filter { it.mediaId != playing })
+                            } else {
+                                player.forcePlayFromBeginning(items)
+                            }
                         }
-                    }
 
-                    radio = radioData
-                    isLoadingRadio = false
+                        radio = radioData
+                    } finally {
+                        isLoadingRadio = false
+                    }
                 }
             }
         }
@@ -1613,8 +1678,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         override fun onSeekTo(pos: Long) = player.seekTo(pos)
         override fun onStop() = player.pause()
         override fun onRewind() = player.seekToDefaultPosition()
-        override fun onSkipToQueueItem(id: Long) =
-            runCatching { player.seekToDefaultPosition(id.toInt()) }.let { }
+        override fun onSkipToQueueItem(id: Long) {
+            // Range-check before narrowing: id.toInt() would wrap for ids past Int.MAX_VALUE.
+            if (id >= 0 && id < player.mediaItemCount) player.seekToDefaultPosition(id.toInt())
+        }
 
         override fun onSetPlaybackSpeed(speed: Float) {
             PlayerPreferences.speed = speed.coerceIn(0.01f..2f)
@@ -1686,6 +1753,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         private const val YT_DLP_RESULT_TTL_MS = 2 * 60 * 60 * 1000L
         private const val YT_DLP_FAILED_TTL_MS = 30_000L
         private const val YT_DLP_STUCK_MS = 90_000L
+        private const val MAX_TRACK_STATE_ENTRIES = 64
+        private const val MAX_YT_DLP_RUNS = 64
+        private val ytDlpSemaphore = Semaphore(2)
         /** A download is not waiting to start playing: give a slow yt-dlp (cold Python, weak phone) time to finish. */
         private const val YT_DLP_DOWNLOAD_TIMEOUT_MS = 45_000L
         private const val RECOVERY_DELAY_MS = 300L
@@ -1701,36 +1771,57 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         private val ytDlpRuns = HashMap<String, YtDlpRun>()
 
         /**
-         * One yt-dlp run per song, whoever asks: a seek interrupts the waiting load, not the run, so
-         * the result is still there for the next attempt instead of starting Python over.
+         * One yt-dlp run per song, whoever asks: a seek interrupts the waiting load, not the run.
+         * Stale/evicted runs are cancelled, and Python calls are limited to two at a time. The run
+         * is keyed by [id]; [downloadId] is what yt-dlp is asked to open (a Spotify key is resolved
+         * by its matched YouTube video, which the key itself cannot name).
          */
-        private fun ytDlpRun(id: String, format: String) = synchronized(ytDlpRuns) {
+        private fun ytDlpRun(id: String, format: String, downloadId: String = id) = synchronized(ytDlpRuns) {
             val now = System.currentTimeMillis()
-            ytDlpRuns[id]?.takeIf { run ->
+            val existing = ytDlpRuns[id]
+            existing?.takeIf { run ->
                 val age = now - run.startedAt
                 when {
                     !run.job.isCompleted -> age < YT_DLP_STUCK_MS
-                    run.job.isCancelled -> age < YT_DLP_FAILED_TTL_MS
+                    run.job.isCancelled || run.job.getCompletionExceptionOrNull() != null -> age < YT_DLP_FAILED_TTL_MS
                     else -> age < YT_DLP_RESULT_TTL_MS
                 }
-            }?.job ?: ytDlpScope.async {
-                try {
-                    val started = System.currentTimeMillis()
-                    YouTubeDLResponse.fromString(Dependencies.runDownload(id, format)).also {
-                        Log.i(TAG, "yt-dlp answered for $id in ${System.currentTimeMillis() - started} ms")
+            }?.job?.let { return@synchronized it }
+
+            // A stale/cancelled run must not keep its Python call alive after we replace it.
+            existing?.job?.cancel()
+            if (existing != null) ytDlpRuns.remove(id)
+            if (ytDlpRuns.size >= MAX_YT_DLP_RUNS) {
+                ytDlpRuns.entries.removeAll { it.value.job.isCompleted }
+                if (ytDlpRuns.size >= MAX_YT_DLP_RUNS) {
+                    ytDlpRuns.entries.minByOrNull { it.value.startedAt }?.let { (oldId, oldRun) ->
+                        oldRun.job.cancel()
+                        ytDlpRuns.remove(oldId)
                     }
+                }
+            }
+
+            val job = ytDlpScope.async {
+                try {
+                    ytDlpSemaphore.withPermit {
+                        val started = System.currentTimeMillis()
+                        YouTubeDLResponse.fromString(Dependencies.runDownload(downloadId, format)).also {
+                            Log.i(TAG, "yt-dlp answered in ${System.currentTimeMillis() - started} ms")
+                        }
+                    }
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
                 } catch (error: Exception) {
-                    Log.w(TAG, "yt-dlp failed for $id", error)
+                    Log.w(TAG, "yt-dlp failed (${error.javaClass.simpleName})\n${error.redactedStackTrace()}")
                     if (YOUTUBE_BLOCKED_SIGNS.any { sign -> error.message?.contains(sign) == true }) {
                         Log.w(TAG, "YouTube is blocking this network; JioSaavn for a while")
                         youtubeBlockedUntil = System.currentTimeMillis() + YOUTUBE_BLOCK_PAUSE_MS
                     }
                     throw error
                 }
-            }.also { job ->
-                if (ytDlpRuns.size >= 64) ytDlpRuns.entries.removeAll { it.value.job.isCompleted }
-                ytDlpRuns[id] = YtDlpRun(job, now)
             }
+            ytDlpRuns[id] = YtDlpRun(job, now)
+            job
         }
 
         private fun ytDlpFormat(firstItag: String?) =
@@ -1738,13 +1829,15 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 .distinct().joinToString("/")
 
         /** The run's answer within [waitMs], or null. A cancelled load (a seek) stays a cancelled load. */
-        private fun awaitYtDlp(id: String, format: String, waitMs: Long): YouTubeDLResponse? {
+        private fun awaitYtDlp(id: String, format: String, waitMs: Long, downloadId: String = id): YouTubeDLResponse? {
             if (youtubeBlocked()) return null
-            val run = ytDlpRun(id, format)
+            val run = ytDlpRun(id, format, downloadId)
             return try {
                 runBlocking { withTimeoutOrNull(waitMs) { run.await() } }
             } catch (error: InterruptedException) {
                 throw java.io.InterruptedIOException("Load cancelled")
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
             } catch (error: Exception) {
                 if (Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException("Load cancelled")
                 null
@@ -1789,6 +1882,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             val rejectedDirectStreams = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
             // Songs whose cached link is Innertube's direct one, which stops at DIRECT_STREAM_LIMIT.
             val limitedStreams = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+            // Spotify keys whose resolved stream came from YouTube Music: the key yt-dlp must open.
+            val ytDownloadIds = java.util.concurrent.ConcurrentHashMap<String, String>()
             val streamHeaders = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
             val resolving = ResolvingDataSource.Factory(
             ConditionalCacheDataSourceFactory(
@@ -1796,7 +1891,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     if (blockOnCache) setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR or CacheDataSource.FLAG_BLOCK_ON_CACHE)
                 },
                 upstreamDataSourceFactory = context.defaultDataSource,
-                shouldCache = { !it.isLocal }
+                // ResolvingDataSource has applied the final URL before this predicate; Spotify previews stay stream-only.
+                shouldCache = { !it.isLocal && !SpotifyApi.isSpotifyPreviewUrl(it.uri.toString()) }
             )
         ) { dataSpec ->
             val mediaId = dataSpec.key?.removePrefix("https://youtube.com/watch?v=")
@@ -1845,13 +1941,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 if (url == null) {
                     // Nothing to switch to: keep the cached audio instead of purging it for nothing.
                     StreamFallback.resolved(mediaId, null)
-                    Log.w(TAG, "No JioSaavn fallback for $mediaId ($title)")
+                    Log.w(TAG, "No JioSaavn fallback available")
                     return null
                 }
                 StreamFallback.resolved(mediaId, url, pinMs)
                 limitedStreams.remove(mediaId)
                 runCatching { cache.removeResource(mediaId) }
-                Log.i(TAG, "Playing $mediaId from JioSaavn fallback")
+                Log.i(TAG, "Using JioSaavn fallback")
                 val fallbackLen: Long? = null // Download completion records the actual byte length.
                 transaction {
                     runCatching {
@@ -1890,15 +1986,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 runCatching { cache.applyContentMetadataMutations(mediaId, mutations) }
             }
 
-            fun extract(firstItag: String?, waitMs: Long): YouTubeDLResponse? {
-                val info = awaitYtDlp(mediaId, ytDlpFormat(firstItag), waitMs)
-                if (info?.id != null && info.id != mediaId) throw VideoIdMismatchException()
+            fun extract(firstItag: String?, waitMs: Long, downloadId: String): YouTubeDLResponse? {
+                val info = awaitYtDlp(mediaId, ytDlpFormat(firstItag), waitMs, downloadId)
+                // The answer must belong to the video yt-dlp was asked about (for a Spotify key,
+                // that is the matched YouTube video, not the key itself).
+                if (info?.id != null && info.id != downloadId) throw VideoIdMismatchException()
                 return info
             }
 
             /** The direct link served its part: move this song to the full link. Null when it is not ready. */
-            fun switchToFullLink(cachedItag: String?, waitMs: Long): DataSpec? {
-                val info = extract(cachedItag, waitMs) ?: return null
+            fun switchToFullLink(cachedItag: String?, waitMs: Long, downloadId: String): DataSpec? {
+                val info = extract(cachedItag, waitMs, downloadId) ?: return null
                 val format = info.formats?.firstOrNull { it.formatId == info.formatId }
                 val uri = (info.url?.takeIf { it.isNotBlank() } ?: format?.url?.takeIf { it.isNotBlank() })?.toUri() ?: return null
                 val length = info.fileSize?.takeIf { it > 0L } ?: uri.getQueryParameter("clen")?.toLongOrNull()
@@ -1941,12 +2039,14 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             } else {
                 val knownUri = uriCache[mediaId]
                 if (knownUri != null && mediaId in limitedStreams) {
+                    // A Spotify key downloads by its matched YouTube video, not by this key.
+                    val downloadId = ytDownloadIds[mediaId] ?: mediaId
                     val itag = knownUri.uri.getQueryParameter("itag")
                     val inDirectPart = dataSpec.position < DIRECT_STREAM_LIMIT
                     // Already extracted: use it. Still inside the first minute: no need to wait for it.
-                    (if (inDirectPart && !ytDlpRun(mediaId, ytDlpFormat(itag)).isCompleted) null
-                    else switchToFullLink(itag, if (inDirectPart) 1_000L else YT_DLP_SEEK_WAIT_MS))
-                        ?: if (!inDirectPart && !ytDlpRun(mediaId, ytDlpFormat(itag)).isCompleted) {
+                    (if (inDirectPart && !ytDlpRun(mediaId, ytDlpFormat(itag), downloadId).isCompleted) null
+                    else switchToFullLink(itag, if (inDirectPart) 1_000L else YT_DLP_SEEK_WAIT_MS, downloadId))
+                        ?: if (!inDirectPart && !ytDlpRun(mediaId, ytDlpFormat(itag), downloadId).isCompleted) {
                             throw IOException("Full stream link not ready yet") // the player tries again; the run goes on
                         } else if (inDirectPart) {
                             val remaining = (knownUri.meta ?: Long.MAX_VALUE) - dataSpec.position
@@ -1964,6 +2064,46 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         .withRequestHeaders(streamHeaders[mediaId].orEmpty())
                         .ranged()
                 } ?: run {
+                    if (isSpotifyKey(mediaId)) {
+                        // Resolve Spotify by title/artist/duration: YouTube Music, JioSaavn, then preview.
+                        val mediaItem = runCatching { runBlocking(Dispatchers.IO) { findMediaItem(mediaId) } }.getOrNull()
+                        val meta = mediaItem?.mediaMetadata
+                        // Queue first; a library/downloaded copy may only be in the database.
+                        val dbSong = if (mediaItem == null) {
+                            runCatching { runBlocking(Dispatchers.IO) { Database.song(mediaId).first() } }.getOrNull()
+                        } else null
+                        val durationMs = (meta?.extras?.songBundle?.durationText ?: dbSong?.durationText)
+                            ?.let(::parseClockToMs)?.takeIf { it > 0 }
+                        val resolved = runBlocking(Dispatchers.IO) {
+                            resolveSpotifyStream(
+                                key = mediaId,
+                                title = meta?.title?.toString().orEmpty().ifBlank { dbSong?.title.orEmpty() },
+                                artist = meta?.artist?.toString().orEmpty().ifBlank { dbSong?.artistsText.orEmpty() },
+                                durationMs = durationMs,
+                                quality = PlayerPreferences.audioQuality.saavn,
+                                // A ~30 s preview may play, but must never be saved as a complete download.
+                                allowPreview = chunkLength != null
+                            )
+                        } ?: throw (if (chunkLength == null) IOException("No playable stream") else UnplayableException())
+                        val url = resolved.url
+                        if (!SpotifyApi.isSpotifyPreviewUrl(url)) {
+                            uriCache.push(key = mediaId, meta = null, uri = url.toUri())
+                            // A YouTube Music match's direct link may stop early: mark the song so the
+                            // same yt-dlp machinery YouTube songs use picks up the full link while the
+                            // direct one plays. The run must download by the matched video id — this
+                            // key is `spotify:`, which yt-dlp cannot open.
+                            resolved.youtubeVideoId?.let { videoId ->
+                                if (ytDownloadIds.size >= MAX_TRACK_STATE_ENTRIES) ytDownloadIds.clear()
+                                ytDownloadIds[mediaId] = videoId
+                                synchronized(limitedStreams) {
+                                    if (limitedStreams.size >= MAX_TRACK_STATE_ENTRIES) limitedStreams.clear()
+                                    limitedStreams.add(mediaId)
+                                }
+                            }
+                        }
+                        return@run dataSpec.withUri(url.toUri()).ranged()
+                    }
+
                     if (isSaavnKey(mediaId)) {
                         // K4Audio: JioSaavn-backed item — resolve its CDN url once
                         // and remember it, skipping the YouTube/yt-dlp path entirely.
@@ -2041,11 +2181,14 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         contentLength = youtubeFormat.contentLength
                         if (wholeSong) limitedStreams.remove(mediaId) else {
                             // The link may stop within the song's first minute: get the full one ready before it does.
-                            limitedStreams.add(mediaId)
+                            synchronized(limitedStreams) {
+                                if (limitedStreams.size >= MAX_TRACK_STATE_ENTRIES) limitedStreams.clear()
+                                limitedStreams.add(mediaId)
+                            }
                             ytDlpRun(mediaId, ytDlpFormat(formatId))
                         }
                     } else {
-                        val info = extract(null, if (chunkLength == null) YT_DLP_DOWNLOAD_TIMEOUT_MS else YT_DLP_TIMEOUT_MS)
+                        val info = extract(null, if (chunkLength == null) YT_DLP_DOWNLOAD_TIMEOUT_MS else YT_DLP_TIMEOUT_MS, mediaId)
                         val format = info?.formats?.firstOrNull { it.formatId == info.formatId }
                         uri = (info?.url?.takeIf { it.isNotBlank() } ?: format?.url?.takeIf { it.isNotBlank() })?.toUri()
                             ?: return@run (if (fallbackOn) saavnFallback(pinMs = SLOW_YOUTUBE_PIN_MS) else null) ?: throw (if (chunkLength == null) IOException("No playable stream") else UnplayableException())
@@ -2110,9 +2253,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 }
             }
         }.handleUnknownErrors { error, spec ->
-            if (error !is InterruptedException) Log.w(TAG, "Stream failed for ${spec?.key} at ${spec?.position}: $error")
             // Only an HTTP refusal proves a stream url bad; a dropped socket keeps it.
-            val http = error.findCause<InvalidResponseCodeException>() ?: return@handleUnknownErrors
+            val http = error.findCause<InvalidResponseCodeException>()
+            if (error !is InterruptedException && error !is java.io.InterruptedIOException) {
+                val reason = http?.let { "HTTP ${it.responseCode}" } ?: error.javaClass.simpleName
+                Log.w(TAG, "Stream failed ($reason)\n${error.redactedStackTrace()}")
+            }
+            http ?: return@handleUnknownErrors
             val id = (http.dataSpec.key ?: spec?.key)?.removePrefix("https://youtube.com/watch?v=")
                 ?: return@handleUnknownErrors
             uriCache.remove(id)

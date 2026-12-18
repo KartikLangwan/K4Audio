@@ -7,21 +7,25 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import android.view.HapticFeedbackConstants
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -30,6 +34,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.k4music.app.R
+import com.k4music.android.ui.theme.K4Motion
+import com.k4music.android.ui.theme.LocalReduceMotion
 import com.k4music.android.ui.theme.brandBrush
 import com.k4music.core.ui.LocalAppearance
 
@@ -40,15 +46,27 @@ fun PressFeedbackIconButton(
     content: @Composable () -> Unit
 ) {
     val palette = LocalAppearance.current.colorPalette
+    val reduced = LocalReduceMotion.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val background by animateColorAsState(
         if (pressed) palette.accent.copy(alpha = 0.30f) else Color.Transparent,
         tween(70), label = "player press"
     )
+    val pressScale by animateFloatAsState(
+        if (pressed) 0.98f else 1f,
+        K4Motion.spec(K4Motion.fast, reduced), label = "player press scale"
+    )
+    val view = LocalView.current
     IconButton(
-        onClick = onClick,
-        modifier = modifier,
+        onClick = {
+            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+            onClick()
+        },
+        modifier = modifier.graphicsLayer {
+            scaleX = pressScale
+            scaleY = pressScale
+        },
         interactionSource = interaction,
         colors = IconButtonDefaults.iconButtonColors(containerColor = background),
         content = content
@@ -72,8 +90,13 @@ fun PlayerActionButton(
     tint: Color = Color.Unspecified
 ) {
     val palette = LocalAppearance.current.colorPalette
+    val reduced = LocalReduceMotion.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        if (pressed && enabled) (if (filled) 0.94f else 0.98f) else 1f,
+        K4Motion.spec(K4Motion.fast, reduced), label = "action press scale"
+    )
     // Filled = the play button: the K4 ribbon gradient (as on PC), darkened while pressed.
     val background by animateColorAsState(
         if (pressed && enabled) {
@@ -88,14 +111,22 @@ fun PlayerActionButton(
         tween(70), label = "action foreground"
     )
     val loadingLabel = stringResource(R.string.loading_music)
+    val view = LocalView.current
     IconButton(
-        onClick = onClick,
+        onClick = {
+            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+            onClick()
+        },
         enabled = enabled,
         interactionSource = interaction,
         colors = IconButtonDefaults.iconButtonColors(containerColor = background, contentColor = foreground),
         modifier = modifier
             .size(buttonSize)
             .then(if (filled) Modifier.background(brandBrush(palette.accent), CircleShape) else Modifier)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .semantics { if (toggle) selected = active }
     ) {
         if (loading) CircularProgressIndicator(
@@ -104,7 +135,7 @@ fun PlayerActionButton(
         ) else AnimatedContent(
             targetState = icon,
             transitionSpec = {
-                (fadeIn(tween(140)) + scaleIn(tween(140), initialScale = 0.7f)) togetherWith fadeOut(tween(90))
+                (fadeIn(K4Motion.spec(140, reduced)) + scaleIn(K4Motion.spec(140, reduced), initialScale = 0.9f)) togetherWith fadeOut(K4Motion.spec(90, reduced))
             },
             label = "action icon"
         ) { currentIcon ->

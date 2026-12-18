@@ -25,7 +25,7 @@ class DownloaderUpdateTest(unittest.TestCase):
         ensurepip.bootstrap = Mock()
         with patch.dict(sys.modules, {"pip": pip, "pip._internal": internal, "ensurepip": ensurepip}):
             self.module.upgrade("yt-dlp")
-        internal.main.assert_called_once_with(["install", "--upgrade", "yt-dlp"])
+        internal.main.assert_called_once_with(["install", "--upgrade", "--only-binary=:all:", "--no-deps", "yt-dlp>=2026.08.19"])
 
     def test_successful_install_completes(self):
         self.run_update()
@@ -40,6 +40,7 @@ class DownloaderUpdateTest(unittest.TestCase):
 
     def test_extraction_uses_exact_video_and_bounded_network_options(self):
         instance = Mock()
+        instance.sanitize_info = lambda info: info
         instance.extract_info.return_value = {"id": "abc", "url": "https://cdn.example/audio"}
         factory = Mock(return_value=instance)
         self.module.yt_dlp.YoutubeDL = factory

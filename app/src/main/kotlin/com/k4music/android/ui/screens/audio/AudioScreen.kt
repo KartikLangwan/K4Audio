@@ -5,7 +5,6 @@ import androidx.annotation.OptIn
 import androidx.annotation.StringRes
 import androidx.media3.common.util.UnstableApi
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,7 +64,11 @@ import com.k4music.android.preferences.PlayerPreferences
 import com.k4music.android.preferences.PlayerPreferences.VirtualizerMode
 import com.k4music.android.service.AudioCapabilities
 import com.k4music.android.service.EqualizerPreset
+import com.k4music.android.ui.components.GlassPanel
 import com.k4music.android.ui.components.themed.Scaffold
+import com.k4music.android.ui.theme.GlassLevel
+import com.k4music.android.ui.theme.K4Radius
+import com.k4music.android.ui.theme.K4Spacing
 import com.k4music.android.ui.components.themed.TextFieldDialog
 import com.k4music.android.ui.screens.GlobalRoutes
 import com.k4music.android.ui.screens.Route
@@ -123,12 +126,12 @@ private fun AudioEffectsContent() {
 
     LazyColumn(
         contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 4.dp,
-            bottom = 24.dp + bottom.getBottomDp()
+            start = K4Spacing.screen,
+            end = K4Spacing.screen,
+            top = K4Spacing.xs,
+            bottom = K4Spacing.lg + bottom.getBottomDp()
         ),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(K4Spacing.md),
         modifier = Modifier.fillMaxSize()
     ) {
         item(key = "intro") {
@@ -136,7 +139,7 @@ private fun AudioEffectsContent() {
                 text = stringResource(R.string.audio_effects_intro),
                 style = MaterialTheme.typography.bodyMedium,
                 color = LocalAppearance.current.colorPalette.textSecondary,
-                modifier = Modifier.padding(horizontal = 4.dp)
+                modifier = Modifier.padding(horizontal = K4Spacing.xs)
             )
         }
         item(key = "equalizer") { EqualizerSection(caps) }
@@ -164,12 +167,13 @@ private fun EffectCard(
     content: @Composable ColumnScope.() -> Unit = {}
 ) {
     val palette = LocalAppearance.current.colorPalette
+    GlassPanel(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(K4Radius.md),
+        level = GlassLevel.Nested
+    ) {
     Column(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(palette.background1)
-            .padding(16.dp),
+        Modifier.padding(K4Spacing.md),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -200,6 +204,7 @@ private fun EffectCard(
             )
         }
         if (unavailable == null) content()
+    }
     }
 }
 

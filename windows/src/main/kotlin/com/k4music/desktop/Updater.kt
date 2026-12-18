@@ -123,14 +123,19 @@ object Updater {
     }
 
     /**
-     * Thumbprint of the Authenticode signer of [file]; null when unsigned or altered.
-     * Throws when the signature could not be read.
+     * Returns the thumbprint of a valid Authenticode signature, or null for an unsigned file.
+     * Verification failures stop the update.
      */
     internal suspend fun signer(file: File): String? {
-        val script = "\$s = Get-AuthenticodeSignature -LiteralPath \$env:K4_SIGN_PATH; " +
-            "if (\$s.Status -eq 'HashMismatch' -or -not \$s.SignerCertificate) { 'UNSIGNED' } else { \$s.SignerCertificate.Thumbprint }"
+        val script = "\$ErrorActionPreference = 'Stop'; \$env:PSModulePath = Join-Path \$PSHOME 'Modules'; " +
+            "\$s = Get-AuthenticodeSignature -LiteralPath \$env:K4_SIGN_PATH; " +
+            "if (\$s.Status -eq 'NotSigned') { 'UNSIGNED' } " +
+            "elseif (\$s.Status -eq 'Valid' -and \$s.SignerCertificate) { \$s.SignerCertificate.Thumbprint } " +
+            "else { exit 1 }"
+        val windows = File(System.getenv("SystemRoot") ?: "C:/Windows")
+        val powershell = windows.resolve("System32/WindowsPowerShell/v1.0/powershell.exe")
         val line = com.k4music.desktop.data.Maintenance.runTool(
-            listOf("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script), 30,
+            listOf(powershell.absolutePath, "-NoProfile", "-NonInteractive", "-Command", script), 30,
             mapOf("K4_SIGN_PATH" to file.absolutePath)
         ).lines().map { it.trim() }.lastOrNull { it.isNotBlank() }
         // Only a thumbprint counts: a warning or banner line from PowerShell must never pass as a signer.

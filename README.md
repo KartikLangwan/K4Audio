@@ -21,22 +21,33 @@
 
 ## Download
 
-Downloads are in this repository's [**Releases**](https://github.com/KartikLangwan/K4Audio/releases) and on [k4audio.vercel.app](https://k4audio.vercel.app).
+Published downloads are in this repository's [**Releases**](https://github.com/KartikLangwan/K4Audio/releases) and on [k4audio.vercel.app](https://k4audio.vercel.app). For the local Windows Rust build, see the [build guide](docs/BUILD-AND-RUN.md) and [port audit](docs/compare/TAURI-PORT-AUDIT-2026-12-15.md).
 
 | | Android | Windows |
 | --- | --- | --- |
-| **File** | [K4Audio-v2.14.27-RELEASE.apk](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.27/K4Audio-v2.14.27-RELEASE.apk) | [K4Audio-Setup-2.14.27.exe](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.27/K4Audio-Setup-2.14.27.exe) |
-| **Requires** | Android 7.0+, 64-bit ARM (arm64-v8a) | Windows 10 / 11, 64-bit |
-| **Size** | 26.4 MB | 116.2 MB |
-| **SHA-256** | `5265969A5380AC2BD1F866169CEFA6A908E4D63336936D6C580473B8EB66694E` | `6BB412C7BA9CF1E20B999AD1530DEB938E8DF5655EA8120D09495F2D24DFA082` |
+| **File** | [K4Audio-v2.14.30-RELEASE.apk](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.30/K4Audio-v2.14.30-RELEASE.apk) | [K4Audio-Setup-2.14.30.exe](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.30/K4Audio-Setup-2.14.30.exe) |
+| **Requires** | Android 7.0+, 64-bit ARM (arm64-v8a) | Windows 10 / 11, 64-bit, WebView2 (built into Windows 11) |
+| **Size** | 27.8 MB | 54.1 MB |
+| **SHA-256** | `5CEC4EA1A02851A7B5ADF1147B2ACDBF859499F625A168E21A6761A8DB409A3F` | `54C8859BD3C9838F10124F916083828D723BE77FB5B10A8231B63145B9FA669E` |
 
-Android and Windows always share one version number: both are 2.14.27. Install the file over your current app; your library, likes, downloads and history stay. The Windows installer was re-issued under the same number, so if you already have Windows 2.14.27, download it and install it again. Libraries backed up from 2.14.26 need 2.14.26 or newer to restore.
+Android and Windows always share one version number: both are 2.14.30. Install the file over your current app; your library, likes, downloads and history stay. The Windows app is now the lighter Rust build: it installs next to the older Windows app and imports its library on first start (you can uninstall the old one afterwards). Libraries backed up from 2.14.26 need 2.14.26 or newer to restore.
 
 **Android:** open the APK on your phone and allow *Install unknown apps* for your browser when Android asks. Updating from a build signed with a different key? Uninstall that build first.
 
 **Windows:** run the installer (no admin rights needed). It isn't code-signed yet, so on *Windows protected your PC* click **More info → Run anyway**. Later updates: Settings → Check for updates → **Update now**, or run a newer installer; it closes K4 Audio, updates it and keeps your library.
 
-## What's new in 2.14.27
+## What's new in 2.14.30
+
+- **A Home that feels new:** Trending now, *New for you* with this year's releases, new albums and singles, and *Jump back in* tiles for what you played last. Quick picks follow your latest song instead of old evergreen lists.
+- **Hindi lyrics your way:** read Hindi lyrics as written, in Roman letters (Hinglish, worked out on the device) or as an English meaning. Lyrics button on PC; ⋯ in the lyrics on Android.
+- **Search:** a *Browse all* grid (Bollywood, Punjabi, South Indian, pop, moods…), and results keep loading as you scroll.
+- **Windows app rebuilt in Rust (Tauri):** about 75–90 MB of memory while it plays from the tray (was 190–220 MB) and around 170 MB with the window open. Hidden windows stop drawing and give memory back.
+- **Faster song start:** the YouTube helper updates itself to the official unpacked build, so each lookup starts in ~0.5 s instead of ~2 s.
+- **Lighter covers:** rows, cards and the dock load pictures at the size they are shown.
+- **Fixes:** the heart is right for the song you were playing when the app reopens, Discover's top card is readable, a restored queue can't pick up an old radio, and a missing audio engine is reported at start. Android: tidier permission note.
+- Your library comes across: on first start the Windows app imports the library from the older Windows app.
+
+## Earlier: what's new in 2.14.27
 
 - **Android:** an A-B loop in the player (tap A, tap B, tap again to clear), cover fallbacks, a steadier shutdown of the player service, notifications that alert once, and safer JioSaavn stream links.
 
@@ -49,7 +60,7 @@ Android and Windows always share one version number: both are 2.14.27. Install t
 - **Your look, your way:** settings for typeface, interface size, corner roundness, glass strength, compact rows and a custom accent.
 - **Keyboard shortcuts:** Left/Right seek, Up/Down volume, M mute, S shuffle, R repeat, L like, and B for A-B loop.
 - **Music island fixed:** it starts reliably again, opens on hover over a larger capsule, draws once per frame instead of twice and has no memory leak.
-- **Fixed:** the app no longer crashes when the audio engine fails to start, likes no longer need two clicks, the colour no longer flashes between songs, and interrupted downloads resume.
+- **Fixed:** the app no longer crashes when the audio engine fails to start, likes no longer need two clicks, and the colour no longer flashes between songs. On Windows, retrying an interrupted download starts the file again.
 - **Playback no longer waits forever** when only YouTube is unreachable.
 - **Partly downloaded songs** are never cached as complete.
 - **Safer update check** and smaller stability fixes.

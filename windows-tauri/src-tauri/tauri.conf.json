@@ -1,0 +1,58 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "K4 Audio",
+  "version": "2.14.30",
+  "identifier": "com.k4music.audio",
+  "build": {
+    "beforeDevCommand": "",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../ui/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "K4 Audio",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 700,
+        "minHeight": 450,
+        "resizable": true,
+        "dragDropEnabled": false,
+        "fullscreen": false,
+        "visible": false,
+        "backgroundColor": "#050505"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset: http://asset.localhost https://*.ggpht.com https://*.ytimg.com https://*.googleusercontent.com https://*.scdn.co https://*.spotifycdn.com https://*.saavncdn.com https://*.sndcdn.com; media-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["**"]
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "windows": {
+      "allowDowngrades": false,
+      "nsis": {
+        "installerHooks": "installer-hooks.nsh"
+      }
+    },
+    "icon": [
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../native/libmpv-2.dll": "libmpv-2.dll",
+      "../native/qjs.exe": "qjs.exe",
+      "../native/yt-dlp": "yt-dlp",
+      "../native/WebView2Loader.dll": "WebView2Loader.dll"
+    }
+  }
+}

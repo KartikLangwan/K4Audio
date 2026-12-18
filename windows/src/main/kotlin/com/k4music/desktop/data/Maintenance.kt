@@ -68,7 +68,7 @@ object Maintenance {
             snapshot(AppPaths.database, temp)
             validateBackup(temp)
             replaceAtomic(temp, target)
-            AppLog.i("Backup", "Library saved to $target")
+            AppLog.i("Backup", "Library saved to ${target.name}")
         } finally { deleteWithSidecars(temp) }
     }
 
@@ -145,8 +145,8 @@ object Maintenance {
                         "Restore failed; the backup was not applied. ${error.message.orEmpty()}"
                     }
                 } catch (recoveryError: Exception) {
-                    AppLog.e("Backup", "Automatic rollback failed; recovery copy at $rollback", recoveryError)
-                    "Restore failed. A recovery copy is available at $rollback. ${recoveryError.message.orEmpty()}"
+                    AppLog.e("Backup", "Automatic rollback failed; recovery copy at ${rollback?.name}", recoveryError)
+                    "Restore failed. A recovery copy is available at ${rollback?.name}. ${recoveryError.message.orEmpty()}"
                 }
             } else "Restore failed; your original library and staged backup were kept. ${error.message.orEmpty()}"
             AppLog.e("Backup", message, error)

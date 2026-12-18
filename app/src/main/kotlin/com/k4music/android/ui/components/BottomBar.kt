@@ -20,14 +20,20 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import android.view.HapticFeedbackConstants
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.k4music.android.preferences.AppearancePreferences
 import com.k4music.android.ui.components.themed.HorizontalDivider
+import com.k4music.android.ui.theme.GlassLevel
 import com.k4music.android.ui.theme.brandBrush
+import com.k4music.android.ui.theme.k4GlassSurface
 import com.k4music.app.R
 import com.k4music.core.ui.Dimensions
 import com.k4music.core.ui.LocalAppearance
@@ -47,8 +53,21 @@ fun BottomBar(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalAppearance.current.colorPalette
+    val view = LocalView.current
+    val liquidGlass = AppearancePreferences.liquidGlass
 
-    Column(modifier.fillMaxWidth().background(palette.background1.copy(alpha = if (palette.isDark) 0.76f else 0.92f))) {
+    // Shell glass over the backdrop (no blur); liquidGlass off keeps today's opaque background1.
+    Column(
+        modifier.fillMaxWidth().k4GlassSurface(
+            accent = palette.accent,
+            dark = palette.isDark,
+            shape = RectangleShape,
+            level = GlassLevel.Shell,
+            sheen = liquidGlass && AppearancePreferences.glassSheen,
+            alphaOverride = if (liquidGlass) null else 1f,
+            baseColor = palette.background1
+        )
+    ) {
         HorizontalDivider(color = palette.text.copy(alpha = if (palette.isDark) 0.10f else 0.16f))
         NavigationBar(
             containerColor = Color.Transparent,
@@ -61,7 +80,10 @@ fun BottomBar(
                 val isSelected = destination == selected
                 NavigationBarItem(
                     selected = isSelected,
-                    onClick = { onSelect(destination) },
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        onSelect(destination)
+                    },
                     // The selected tab sits in the K4 ribbon gradient, like the PC app's navigation pill.
                     icon = {
                         Box(

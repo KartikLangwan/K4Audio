@@ -40,13 +40,13 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.k4music.android.LocalPlayerAwareWindowInsets
 import com.k4music.app.R
 import com.k4music.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import com.k4music.android.ui.components.themed.Scaffold
 import com.k4music.android.ui.screens.GlobalRoutes
 import com.k4music.android.ui.screens.Route
+import com.k4music.android.ui.theme.K4Spacing
 import com.k4music.android.utils.Logcat
 import com.k4music.android.utils.color
 import com.k4music.android.utils.logcat
@@ -131,13 +131,13 @@ fun LogsList(modifier: Modifier = Modifier) = Box(modifier = modifier.fillMaxSiz
                     line = line,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(4.dp)
+                        .padding(K4Spacing.xs)
                 )
 
                 is Logcat.RawLine -> BasicText(
                     text = line.raw,
                     style = typography.xs,
-                    modifier = Modifier.padding(16.dp)
+                    modifier = Modifier.padding(K4Spacing.md)
                 )
             }
         }
@@ -193,7 +193,7 @@ fun LazyItemScope.FormattedLine(
             .clip(thumbnailShape)
             .clickable { singleLine = !singleLine }
             .background(backgroundColor)
-            .padding(16.dp)
+            .padding(K4Spacing.md)
             .animateItem()
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -210,11 +210,11 @@ fun LazyItemScope.FormattedLine(
                 contentDescription = null,
                 colorFilter = ColorFilter.tint(contentColorFor(backgroundColor))
             )
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(K4Spacing.xs)) {
                 BasicText(
                     text = line.timestamp.toString(),
                     style = typography.xxs.color(contentColorFor(backgroundColor)),
-                    modifier = Modifier.padding(start = 8.dp)
+                    modifier = Modifier.padding(start = K4Spacing.sm)
                 )
                 BasicText(
                     text = line.tag,
@@ -223,7 +223,7 @@ fun LazyItemScope.FormattedLine(
                             backgroundColor
                         )
                     ),
-                    modifier = Modifier.padding(start = 8.dp)
+                    modifier = Modifier.padding(start = K4Spacing.sm)
                 )
             }
         }
@@ -235,7 +235,7 @@ fun LazyItemScope.FormattedLine(
             BasicText(
                 text = line.message,
                 style = typography.xs.color(contentColorFor(backgroundColor)),
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.padding(top = K4Spacing.sm),
                 maxLines = if (currentSingleLine) 1 else Int.MAX_VALUE,
                 overflow = TextOverflow.Ellipsis
             )

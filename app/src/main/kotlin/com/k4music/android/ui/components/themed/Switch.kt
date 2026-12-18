@@ -2,6 +2,8 @@ package com.k4music.android.ui.components.themed
 
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
@@ -14,6 +16,7 @@ import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.unit.dp
+import com.k4music.android.ui.theme.LocalReduceMotion
 import com.k4music.android.utils.drawCircle
 import com.k4music.core.ui.LocalAppearance
 
@@ -23,6 +26,7 @@ fun Switch(
     modifier: Modifier = Modifier
 ) {
     val (colorPalette) = LocalAppearance.current
+    val reduced = LocalReduceMotion.current
 
     val transition = updateTransition(targetState = isChecked, label = null)
 
@@ -34,7 +38,10 @@ fun Switch(
         if (it) colorPalette.onAccent else colorPalette.textDisabled
     }
 
-    val offset by transition.animateDp(label = "") {
+    val offset by transition.animateDp(
+        label = "",
+        transitionSpec = { if (reduced) snap() else spring(dampingRatio = 0.85f, stiffness = 900f) }
+    ) {
         if (it) 36.dp else 12.dp
     }
 

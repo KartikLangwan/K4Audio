@@ -40,3 +40,11 @@ windows/design/
 *.exe
 *.exe.sha256
 dist/
+
+# local toolchains and build outputs (project-local)
+/.tools/
+target/
+node_modules/
+**/dist/
+/release-artifacts/
+/windows-tauri/native/

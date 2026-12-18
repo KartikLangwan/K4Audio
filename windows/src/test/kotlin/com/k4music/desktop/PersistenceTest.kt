@@ -1,6 +1,7 @@
 package com.k4music.desktop
 
 import com.k4music.desktop.player.Downloads
+import com.k4music.desktop.player.boundedLatest
 import com.k4music.desktop.player.QueueStore
 import com.k4music.desktop.player.Track
 import com.k4music.desktop.prefs.Settings
@@ -23,6 +24,13 @@ class PersistenceTest {
         cache.removeKeys { it.startsWith("k") }
         assertEquals(null, cache["keep"])
         assertEquals(3, cache["new"])
+    }
+
+    @Test
+    fun failureHistoryRetainsOnlyTheMostRecentEntries() {
+        val failures = boundedLatest(boundedLatest(mapOf("a" to 1, "b" to 2), "c", 3, 2), "b", 4, 2)
+        assertEquals(listOf("c", "b"), failures.keys.toList())
+        assertEquals(4, failures["b"])
     }
 
     @Test

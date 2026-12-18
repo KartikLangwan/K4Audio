@@ -17,6 +17,9 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.14' }
       - uses: gradle/actions/setup-gradle@v4
+      # Version equality and the shared DAO query contracts need no Android SDK; the
+      # generated-schema half needs both platforms' KSP output, so it stays a local check.
+      - run: python -B scripts/verify-library-parity.py --source-only
       - run: ./gradlew :app:testDebugUnitTest :app:lintDebug --console=plain
   windows:
     runs-on: windows-latest
@@ -26,17 +29,78 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - uses: gradle/actions/setup-gradle@v4
       # The native playback tests skip themselves without libmpv; fetch the pinned build so they run.
-      # Best effort: a changed download or hash only skips them, as before.
+      # A download failure only skips them (network), a changed or drifted pin fails the job: that
+      # silent skip is exactly how the native tests stopped running before.
       - name: Fetch pinned libmpv
         continue-on-error: true
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force windows/downloads/mpv | Out-Null
-          Invoke-WebRequest -UserAgent "Mozilla/5.0" -OutFile mpv.7z -Uri "https://sourceforge.net/projects/mpv-player-windows/files/libmpv/mpv-dev-x86_64-20261013-git-9d144e57b6.7z/download"
+          Invoke-WebRequest -UserAgent "Mozilla/5.0" -OutFile mpv.7z -Uri "https://sourceforge.net/projects/mpv-player-windows/files/libmpv/mpv-dev-x86_64-20261101-git-48fca90e8c.7z/download"
           7z x mpv.7z -owindows/downloads/mpv libmpv-2.dll -y | Out-Null
-          $hash = (Get-FileHash windows/downloads/mpv/libmpv-2.dll -Algorithm SHA256).Hash.ToLower()
-          if ($hash -ne "5080e00cd114f3dfc0eb87f35068fec70afc8bfd6fc29dca4b79c874a42485ee") {
-            Remove-Item windows/downloads/mpv/libmpv-2.dll
-            Write-Warning "libmpv hash differs; native tests will be skipped"
+      - name: Verify libmpv pin
+        shell: pwsh
+        run: |
+          $dll = 'windows/downloads/mpv/libmpv-2.dll'
+          $pin = 'f40293dc5f4012f3f7bcc79de2b9bfb66309b87dbd33a47ee49ebff716eb8154'
+          if (-not (Test-Path $dll)) {
+            Write-Warning 'libmpv was not downloaded; native playback tests will skip'
+            exit 0
+          }
+          $hash = (Get-FileHash $dll -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $pin) { throw "libmpv bytes are $hash, not the pin $pin" }
+          foreach ($pinned in @($pin, 'mpv-dev-x86_64-20261101-git-48fca90e8c.7z')) {
+            if (-not (Select-String -Path windows/build.gradle.kts -SimpleMatch $pinned -Quiet)) {
+              throw "libmpv pin '$pinned' in ci.yml is not in windows/build.gradle.kts"
+            }
           }
       - run: ./gradlew.bat -p windows test --console=plain
+
+  rust-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked --all-features --manifest-path rust-core/Cargo.toml
+
+  windows-tauri:
+    runs-on: windows-latest
+    env:
+      # Unit tests do not use release media binaries. Native runtime and installer
+      # validation use the packaged resources in a separate release build.
+      TAURI_CONFIG: '{"bundle":{"resources":null}}'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: windows-tauri/ui/package-lock.json
+      - name: Build and audit the production UI
+        working-directory: windows-tauri/ui
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/audit.mjs
+      - name: Test the production UI in Edge
+        working-directory: windows-tauri/ui
+        shell: pwsh
+        run: |
+          npm install --no-save --package-lock=false playwright-core@1.66.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          @'
+          import { preview } from 'vite'
+          const server = await preview({ preview: { port: 1420, strictPort: true } })
+          try {
+            await import('./scripts/smoke.mjs')
+          } finally {
+            await new Promise(resolve => server.httpServer.close(resolve))
+          }
+          '@ | node --input-type=module
+      - name: Test and lint the Windows Rust backend
+        working-directory: windows-tauri/src-tauri
+        run: |
+          cargo test --locked --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy --locked --all-targets -- -D warnings

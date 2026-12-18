@@ -2,6 +2,7 @@ package com.k4music.desktop.player
 
 import androidx.compose.runtime.Immutable
 import com.k4music.android.k4.K4Song
+import com.k4music.android.k4.isSpotifyKey
 import com.k4music.android.k4.parseClockToMs
 import com.k4music.android.k4.saavnMediaKey
 import com.k4music.android.models.Song
@@ -14,7 +15,8 @@ const val LOCAL_KEY_PREFIX = "local:"
 
 /**
  * A playable song in the queue. [id] uses the Android app's keys: a YouTube video id,
- * `saavn:<cdn url>` for JioSaavn songs, or `local:<file path>` for files on this PC.
+ * `saavn:<cdn url>` for JioSaavn songs, `spotify:<track id>` for Spotify songs (resolved by
+ * matching the same recording), or `local:<file path>` for files on this PC.
  */
 @Immutable
 @Serializable
@@ -35,6 +37,7 @@ data class Track(
     val mediaId get() = id
     val isLocal get() = id.startsWith(LOCAL_KEY_PREFIX)
     val isSaavn get() = isSaavnKey(id)
+    val isSpotify get() = isSpotifyKey(id)
     val durationMs get() = durationText?.let(::parseClockToMs)?.takeIf { it > 0 }
     val localPath get() = id.removePrefix(LOCAL_KEY_PREFIX)
 

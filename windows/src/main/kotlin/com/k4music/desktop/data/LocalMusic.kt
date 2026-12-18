@@ -62,7 +62,7 @@ object LocalMusic {
             var complete = true
             root.walkTopDown().onFail { path, error ->
                 complete = false
-                AppLog.w("LocalMusic", "Folder was not fully scanned: $path", error)
+                AppLog.w("LocalMusic", "Folder was not fully scanned: ${path.name}", error)
             }.filter { it.isFile && it.extension.lowercase() in extensions }.forEach(files::add)
             if (complete) completeRoots += root.absolutePath
         }

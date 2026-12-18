@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,8 +48,11 @@ import com.k4music.android.Database
 import com.k4music.android.LocalPlayerAwareWindowInsets
 import com.k4music.app.R
 import com.k4music.android.models.SearchQuery
+import com.k4music.android.k4.SpotifyApi
 import com.k4music.android.preferences.DataPreferences
 import com.k4music.android.query
+import com.k4music.android.ui.components.GlassPanel
+import com.k4music.android.ui.components.MusicEmptyState
 import com.k4music.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import com.k4music.android.ui.components.themed.Header
 import com.k4music.android.ui.components.themed.SecondaryTextButton
@@ -83,13 +87,20 @@ fun OnlineSearch(
 
     var history by persistList<SearchQuery>("search/online/history")
     var suggestionsResult by persist<Result<List<String>?>?>("search/online/suggestionsResult")
+    var historyLoaded by remember(textFieldValue.text) { mutableStateOf(false) }
 
     LaunchedEffect(textFieldValue.text) {
-        if (DataPreferences.pauseSearchHistory) return@LaunchedEffect
+        if (DataPreferences.pauseSearchHistory) {
+            historyLoaded = true
+            return@LaunchedEffect
+        }
 
         Database.queries("%${textFieldValue.text}%")
             .distinctUntilChanged { old, new -> old.size == new.size }
-            .collect { history = it.toImmutableList() }
+            .collect {
+                history = it.toImmutableList()
+                historyLoaded = true
+            }
     }
 
     LaunchedEffect(textFieldValue.text) {
@@ -99,11 +110,19 @@ fun OnlineSearch(
             return@LaunchedEffect
         }
 
+        // A pasted link is loaded by Search, not completed as a query.
+        if (SpotifyApi.parseLink(textFieldValue.text) != null) {
+            suggestionsResult = null
+            return@LaunchedEffect
+        }
+
         delay(350.milliseconds)
         suggestionsResult = Innertube.searchSuggestions(
             body = SearchSuggestionsBody(input = textFieldValue.text)
         )
     }
+
+    val spotifyLink = remember(textFieldValue.text) { SpotifyApi.parseLink(textFieldValue.text) }
 
     val playlistId = remember(textFieldValue.text) {
         runCatching {
@@ -182,6 +201,28 @@ fun OnlineSearch(
                         onClick = { onTextFieldValueChange(TextFieldValue()) }
                     )
                 }
+            )
+        }
+
+        if (spotifyLink != null) item(key = "spotify-link", contentType = 3) {
+            GlassPanel(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .clickable { onSearch(textFieldValue.text) }
+            ) {
+                BasicText(
+                    text = stringResource(R.string.spotify_link_hint),
+                    style = typography.xs.medium,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
+        }
+
+        if (textFieldValue.text.isBlank() && historyLoaded && history.isEmpty()) item(key = "search-empty", contentType = 4) {
+            MusicEmptyState(
+                title = stringResource(R.string.search),
+                message = stringResource(R.string.search_empty_hint)
             )
         }
 

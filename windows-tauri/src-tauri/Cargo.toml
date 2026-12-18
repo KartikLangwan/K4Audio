@@ -1,0 +1,61 @@
+[package]
+name = "k4-audio"
+version = "2.14.30"
+description = "K4 Audio — light Windows music player (Tauri backend)"
+authors = ["Kartik Langwan"]
+license = "GPL-3.0-only"
+edition = "2021"
+
+[lib]
+name = "k4_audio_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "k4-audio"
+path = "src/main.rs"
+
+[features]
+# Without this the exe looks for a dev server on localhost instead of its built-in pages.
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+k4-core = { path = "../../rust-core" }
+tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "process", "io-util", "net", "signal"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip", "brotli"] }
+sha2 = "0.10"
+base64 = "0.22"
+des = "0.8"
+libloading = "0.8"
+# Reads the old app's data.db (SQLite is compiled in, nothing to install).
+rusqlite = { version = "0.37", features = ["bundled"] }
+# Titles, artists and covers of local files.
+lofty = "0.22"
+# Phone transfer: same encryption, compression and QR code as the Android app.
+aes-gcm = "0.10"
+hmac = "0.12"
+flate2 = "1"
+qrcodegen = "1.8"
+# Native "choose folder / file" windows.
+rfd = { version = "0.15", default-features = false }
+
+# Already built by Tauri: used only to ask WebView2 to trim memory while the window is hidden.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+
+# Size is a feature (the Kotlin/JVM app carries a capped 384 MiB heap; this must stay a small
+# native binary): favour size over speed, strip everything, abort instead of unwinding.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -2,7 +2,6 @@ package com.k4music.android.ui.components.themed
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -44,6 +43,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.k4music.android.Brand
 import com.k4music.android.LocalPlayerAwareWindowInsets
+import com.k4music.android.ui.theme.K4Motion
+import com.k4music.android.ui.theme.LocalReduceMotion
 import com.k4music.android.ui.theme.k4Backdrop
 import com.k4music.app.R
 import com.k4music.core.ui.LocalAppearance
@@ -74,6 +75,7 @@ fun Scaffold(
         if (selected != tabIndex) onTabChange(selected)
     }
     val palette = LocalAppearance.current.colorPalette
+    val reduceMotion = LocalReduceMotion.current
     val insets = LocalPlayerAwareWindowInsets.current
     val isHome = key == "home"
 
@@ -201,7 +203,10 @@ fun Scaffold(
                         AnimatedContent(
                             targetState = selected,
                             modifier = Modifier.fillMaxSize(),
-                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                            transitionSpec = {
+                                fadeIn(K4Motion.spec(K4Motion.base, reduceMotion)) togetherWith
+                                    fadeOut(K4Motion.spec(K4Motion.fast, reduceMotion))
+                            },
                             label = "destination",
                             content = content
                         )

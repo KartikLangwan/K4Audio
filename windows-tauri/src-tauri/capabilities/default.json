@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "K4 Audio main window. Backend (Rust) owns playback/tray/media keys; the frontend only invokes commands and listens to events, so the default core permissions suffice.",
+  "windows": ["main", "island"],
+  "permissions": ["core:default"]
+}

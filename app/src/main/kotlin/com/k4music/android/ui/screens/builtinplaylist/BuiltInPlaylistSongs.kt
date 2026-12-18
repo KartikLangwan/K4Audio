@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.onEach
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.k4music.android.Database
@@ -63,6 +65,7 @@ import com.k4music.core.ui.Dimensions
 import com.k4music.core.ui.LocalAppearance
 import com.k4music.core.ui.utils.enumSaver
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.cancellable
 import kotlinx.coroutines.flow.combine
@@ -81,7 +84,8 @@ fun BuiltInPlaylistSongs(
     val menuState = LocalMenuState.current
 
     var songs by persistList<Song>("${builtInPlaylist.name}/songs")
-    var offlineBytes by remember { mutableLongStateOf(0L) }
+    var loaded by remember(builtInPlaylist) { mutableStateOf(false) }
+    var offlineBytes by remember(builtInPlaylist) { mutableLongStateOf(0L) }
     val context = LocalContext.current
 
     var sortBy by rememberSaveable(stateSaver = enumSaver()) { mutableStateOf(SongSortBy.DateAdded) }
@@ -125,12 +129,22 @@ fun BuiltInPlaylistSongs(
             }
 
             BuiltInPlaylist.History -> Database.history()
-        }.collect { songs = it.toImmutableList() }
+        }.collect {
+            songs = it.toImmutableList()
+            loaded = true
+        }
     }
 
     val lazyListState = rememberLazyListState()
 
     val [currentMediaId, playing] = playingSong(binder)
+
+    val playCount by remember { Database.eventsCount() }
+        .collectAsStateWithLifecycle(initialValue = 0, context = Dispatchers.IO)
+
+    val totalPlayTimeMs by remember { Database.totalPlayTimeMs() }
+        .collectAsStateWithLifecycle(initialValue = 0L, context = Dispatchers.IO)
+    val listeningTimeMs = totalPlayTimeMs ?: 0L
 
     Box(modifier = modifier) {
         LazyColumn(
@@ -157,7 +171,9 @@ fun BuiltInPlaylistSongs(
                             topListLength
                         )
 
-                        BuiltInPlaylist.History -> stringResource(R.string.history)
+                        BuiltInPlaylist.History -> stringResource(R.string.history) +
+                            (if (playCount > 0) " · ${pluralStringResource(R.plurals.play_count_plural, playCount, playCount)}" else "") +
+                            (if (listeningTimeMs >= 60_000L) " · ${stringResource(R.string.listening_time_format, formatListeningTime(listeningTimeMs))}" else "")
                     },
                     modifier = Modifier.padding(bottom = 8.dp)
                 ) {
@@ -237,7 +253,7 @@ fun BuiltInPlaylistSongs(
                 ActiveDownloads()
             }
 
-            if (songs.isEmpty()) item(key = "empty-library") {
+            if (loaded && songs.isEmpty()) item(key = "empty-library") {
                 com.k4music.android.ui.components.MusicEmptyState(
                     title = stringResource(if (builtInPlaylist == BuiltInPlaylist.Offline) R.string.offline_empty_title else R.string.library_empty_title),
                     message = stringResource(if (builtInPlaylist == BuiltInPlaylist.Offline) R.string.offline_empty_description else R.string.library_empty_description)
@@ -297,4 +313,14 @@ fun BuiltInPlaylistSongs(
             }
         )
     }
+}
+
+/** Total listening time: 45_240_000 -> "12 h 34 min", 2_040_000 -> "34 min", 0 -> "0 min". */
+@Composable
+internal fun formatListeningTime(ms: Long): String {
+    val totalMinutes = (ms.coerceAtLeast(0L)) / 60_000L
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return if (hours > 0) stringResource(R.string.listening_time_hours_minutes, hours, minutes)
+    else stringResource(R.string.listening_time_minutes, minutes)
 }

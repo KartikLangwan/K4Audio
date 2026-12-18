@@ -29,42 +29,81 @@ internal fun Request.Builder.firstPiece(url: String) = apply {
     if (url.contains("googlevideo.com")) header("Range", "bytes=0-${PIECE_BYTES - 1}")
 }
 
-/** The whole stream's size, whichever part of it this response carries. */
+/** The whole stream's size, whichever part of it this response carries. A 206 without a parsable
+ * total reports null (never the piece length), so no caller can mistake a piece for the song. */
 internal fun okhttp3.Response.streamLength(): Long? =
-    header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: body.contentLength().takeIf { it > 0 }
+    if (code == 206) header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+    else body.contentLength().takeIf { it > 0 }
+
+private data class ByteRange(val first: Long, val last: Long, val total: Long) {
+    val length get() = last - first + 1
+}
+
+private val CONTENT_RANGE = Regex("bytes (\\d+)-(\\d+)/(\\d+)", RegexOption.IGNORE_CASE)
+
+private fun okhttp3.Response.byteRange(): ByteRange? = header("Content-Range")?.let { value ->
+    CONTENT_RANGE.matchEntire(value.trim())?.groupValues?.drop(1)?.map(String::toLongOrNull)
+        ?.takeIf { it.size == 3 && it.all { number -> number != null } }
+        ?.map { it!! }
+        ?.let { (first, last, total) -> ByteRange(first, last, total) }
+}
 
 /** Writes the stream that [first] starts to [output], asking for the rest piece by piece. */
-internal suspend fun copyStream(http: OkHttpClient, request: Request, first: okhttp3.Response, output: java.io.OutputStream, onProgress: (Long) -> Unit = {}) {
+internal suspend fun copyStream(
+    http: OkHttpClient,
+    request: Request,
+    first: okhttp3.Response,
+    output: java.io.OutputStream,
+    maxBytes: Long = Long.MAX_VALUE,
+    onProgress: (Long) -> Unit = {}
+) {
+    require(maxBytes >= 0)
     val buffer = ByteArray(64 * 1024)
     var written = 0L
-    suspend fun drain(response: okhttp3.Response) = response.body.byteStream().use { input ->
-        while (true) {
-            kotlin.coroutines.coroutineContext.ensureActive()
-            val read = input.read(buffer)
-            if (read < 0) break
-            output.write(buffer, 0, read)
-            written += read
-            onProgress(written)
+    var total: Long? = null
+    suspend fun drain(response: okhttp3.Response, expectedStart: Long = 0L, requestedEnd: Long? = null, expectedTotal: Long? = null) {
+        val range = if (response.code == 206) {
+            val parsed = response.byteRange()
+            if (parsed == null || parsed.first != expectedStart || parsed.last < parsed.first || parsed.total <= parsed.last ||
+                (requestedEnd != null && parsed.last > requestedEnd) ||
+                (expectedTotal != null && parsed.total != expectedTotal) ||
+                response.body.contentLength().let { it >= 0 && it != parsed.length }) {
+                throw StreamRefusedException(response.code)
+            }
+            total = parsed.total
+            parsed
+        } else null
+        var responseBytes = 0L
+        response.body.byteStream().use { input ->
+            while (true) {
+                kotlin.coroutines.coroutineContext.ensureActive()
+                val read = input.read(buffer)
+                if (read < 0) break
+                if (written + read > maxBytes) throw java.io.IOException("Stream exceeds the $maxBytes byte limit")
+                if (range != null && responseBytes + read > range.length) throw StreamRefusedException(response.code)
+                output.write(buffer, 0, read)
+                written += read
+                responseBytes += read
+                onProgress(written)
+            }
         }
+        if (range != null && responseBytes != range.length) throw StreamRefusedException(response.code)
     }
-    drain(first)
+    val firstRequestedEnd = request.header("Range")?.removePrefix("bytes=")?.substringAfter('-', "")?.toLongOrNull()
+    drain(first, requestedEnd = firstRequestedEnd)
     if (first.code != 206) return // a server that sent the whole thing at once
-    val total = first.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
-        ?: throw java.io.IOException("Partial reply without a total length") // never keep a piece as the whole song
-    while (written < total) {
+    val streamTotal = total ?: throw java.io.IOException("Partial reply without a total length") // never keep a piece as the whole song
+    while (written < streamTotal) {
         val before = written
-        val range = "bytes=$written-${minOf(written + PIECE_BYTES, total) - 1}"
+        val requestedEnd = minOf(written + PIECE_BYTES, streamTotal) - 1
+        val range = "bytes=$written-$requestedEnd"
         http.newCall(request.newBuilder().header("Range", range).build()).useCancellable { response ->
             // A server that ignores Range answers 200 with the whole file; draining that again
             // would append a duplicate. Ask the resolver for a fresh link instead.
             if (response.code != 206) throw StreamRefusedException(response.code)
-            val contentRange = response.header("Content-Range")
-            if (contentRange != null && !contentRange.startsWith("bytes $before-")) {
-                throw StreamRefusedException(response.code)
-            }
-            drain(response)
+            drain(response, expectedStart = before, requestedEnd = requestedEnd, expectedTotal = streamTotal)
         }
-        check(written > before) { "Stream ended at $written of $total bytes" }
+        check(written > before) { "Stream ended at $written of $streamTotal bytes" }
     }
 }
 
@@ -95,7 +134,7 @@ object StreamCache {
             if (total > MAX_SONG_BYTES) return@useCancellable
             val part = File.createTempFile("song-", ".part", dir)
             try {
-                part.outputStream().use { output -> copyStream(http, request, response, output) }
+                part.outputStream().use { output -> copyStream(http, request, response, output, maxBytes = MAX_SONG_BYTES) }
                 check(part.length() > 0 && (total <= 0 || part.length() == total)) { "Cut off at ${part.length()} of $total bytes" }
                 val saved = part.length()
                 Files.move(part.toPath(), fileFor(id, stream.source).toPath(), StandardCopyOption.REPLACE_EXISTING)

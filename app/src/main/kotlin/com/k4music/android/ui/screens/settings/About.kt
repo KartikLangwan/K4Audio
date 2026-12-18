@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -32,6 +33,8 @@ import androidx.work.WorkerParameters
 import com.k4music.android.Brand
 import com.k4music.android.ui.components.themed.DefaultDialog
 import com.k4music.android.ui.screens.Route
+import com.k4music.android.ui.theme.GlassLevel
+import com.k4music.android.ui.theme.K4Radius
 import com.k4music.android.utils.CrashGuard
 import com.k4music.app.BuildConfig
 import com.k4music.app.R
@@ -66,10 +69,8 @@ fun About() = SettingsCategoryScreen(
     LaunchedEffect(Unit) { VersionCheckWorker.upsert(context.applicationContext, null) }
     val palette = LocalAppearance.current.colorPalette
     com.k4music.android.ui.components.GlassPanel(
-        shape = MaterialTheme.shapes.large,
-        elevation = 4.dp,
-        backgroundAlpha = 0.52f,
-        borderAlpha = 0.16f,
+        shape = RoundedCornerShape(K4Radius.md),
+        level = GlassLevel.Nested,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth()
     ) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

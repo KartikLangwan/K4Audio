@@ -1,5 +1,7 @@
 package com.k4music.android.ui.screens.settings
 
+import com.k4music.core.data.utils.redactedStackTrace
+
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -76,7 +78,7 @@ fun DatabaseSettings() = with(DataPreferences) {
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
-                android.util.Log.e("K4 Audio", "Backup failed", error)
+                android.util.Log.e("K4 Audio", "Backup failed\n${error.redactedStackTrace()}")
                 context.toast(R.string.backup_failed)
             } finally { transferInProgress = false }
         }
@@ -133,7 +135,7 @@ fun DatabaseSettings() = with(DataPreferences) {
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
-                android.util.Log.e("K4 Audio", "Restore failed; original library preserved", error)
+                android.util.Log.e("K4 Audio", "Restore failed\n${error.redactedStackTrace()}")
                 context.toast(R.string.restore_failed)
                 // A failed atomic rename preserves the original, but Room needs a fresh process.
                 if (databaseClosed) exitProcess(0)
@@ -144,7 +146,8 @@ fun DatabaseSettings() = with(DataPreferences) {
     SettingsCategoryScreen(title = stringResource(R.string.settings_backup_title)) {
         SettingsGroup(
             title = stringResource(R.string.backup),
-            description = stringResource(R.string.backup_description)
+            description = stringResource(R.string.backup_description),
+            groupKey = "database_backup"
         ) {
             val errorMsg = stringResource(R.string.no_file_chooser_installed)
 
@@ -166,7 +169,8 @@ fun DatabaseSettings() = with(DataPreferences) {
         SettingsGroup(
             title = stringResource(R.string.restore),
             description = stringResource(R.string.restore_warning),
-            important = true
+            important = true,
+            groupKey = "database_restore"
         ) {
             val errorMsg = stringResource(R.string.no_file_chooser_installed)
 
@@ -191,12 +195,14 @@ fun DatabaseSettings() = with(DataPreferences) {
         }
         SettingsGroup(
             title = stringResource(R.string.transfer_title),
-            description = stringResource(R.string.transfer_description)
+            description = stringResource(R.string.transfer_description),
+            groupKey = "database_transfer"
         ) {
             val resources = androidx.compose.ui.platform.LocalResources.current
             var sending by remember { mutableStateOf(false) }
             var typing by remember { mutableStateOf(false) }
             var typed by remember { mutableStateOf("") }
+            var pendingCode by remember { mutableStateOf<String?>(null) }
             // Scanned or typed, the code goes the same way.
             fun send(code: String) {
                 sending = true
@@ -212,8 +218,16 @@ fun DatabaseSettings() = with(DataPreferences) {
                     context.toast(message)
                 }
             }
+            // A scanned/typed code goes nowhere until the user confirms the PC it names.
+            fun offer(code: String) {
+                if (com.k4music.providers.sync.LibraryTransfer.Invite.parse(code) == null) {
+                    context.toast(resources.getString(R.string.transfer_not_pc_code))
+                } else {
+                    pendingCode = code
+                }
+            }
             val scanLauncher = rememberLauncherForActivityResult(com.journeyapps.barcodescanner.ScanContract()) { result ->
-                result.contents?.let(::send)
+                result.contents?.let(::offer)
             }
             SettingsEntry(
                 title = stringResource(R.string.transfer_send),
@@ -230,33 +244,60 @@ fun DatabaseSettings() = with(DataPreferences) {
                 }
             )
             SettingsEntry(
-                title = "Enter the code instead",
-                text = "If the camera cannot read the PC's QR code: copy the code with the PC's Copy code button and paste it here.",
+                title = stringResource(R.string.transfer_enter_code_title),
+                text = stringResource(R.string.transfer_enter_code_description),
                 isEnabled = !sending,
                 onClick = { typing = true }
             )
             if (typing) androidx.compose.material3.AlertDialog(
                 onDismissRequest = { typing = false },
-                title = { androidx.compose.material3.Text("Code from the PC") },
+                title = { androidx.compose.material3.Text(stringResource(R.string.transfer_code_dialog_title)) },
                 text = {
                     androidx.compose.material3.OutlinedTextField(
                         value = typed,
                         onValueChange = { typed = it },
                         singleLine = true,
-                        placeholder = { androidx.compose.material3.Text("k4a1;192.168.1.5;50123;…") }
+                        placeholder = { androidx.compose.material3.Text(stringResource(R.string.transfer_code_hint)) }
                     )
                 },
                 confirmButton = {
-                    androidx.compose.material3.TextButton(onClick = { typing = false; send(typed.trim()); typed = "" }) {
-                        androidx.compose.material3.Text("Send")
+                    androidx.compose.material3.TextButton(onClick = { typing = false; offer(typed.trim()); typed = "" }) {
+                        androidx.compose.material3.Text(stringResource(R.string.transfer_send_button))
                     }
                 },
                 dismissButton = {
-                    androidx.compose.material3.TextButton(onClick = { typing = false }) { androidx.compose.material3.Text("Cancel") }
+                    androidx.compose.material3.TextButton(onClick = { typing = false }) { androidx.compose.material3.Text(stringResource(R.string.cancel)) }
                 }
             )
+            pendingCode?.let { code ->
+                val invite = com.k4music.providers.sync.LibraryTransfer.Invite.parse(code)
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { pendingCode = null },
+                    title = { androidx.compose.material3.Text(stringResource(R.string.transfer_confirm_title)) },
+                    text = {
+                        androidx.compose.material3.Text(
+                            stringResource(
+                                R.string.transfer_confirm_message,
+                                invite?.hosts?.joinToString(", ").orEmpty(),
+                                invite?.port ?: "?"
+                            )
+                        )
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = { pendingCode = null; send(code) }) {
+                            androidx.compose.material3.Text(stringResource(R.string.transfer_send_button))
+                        }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = { pendingCode = null }) { androidx.compose.material3.Text(stringResource(R.string.cancel)) }
+                    }
+                )
+            }
         }
-        SettingsGroup(title = stringResource(R.string.cleanup)) {
+        SettingsGroup(
+            title = stringResource(R.string.settings_t4_privacy_history),
+            groupKey = "database_privacy_history"
+        ) {
             SwitchSettingsEntry(
                 title = stringResource(R.string.pause_playback_history),
                 text = stringResource(R.string.pause_playback_history_description),

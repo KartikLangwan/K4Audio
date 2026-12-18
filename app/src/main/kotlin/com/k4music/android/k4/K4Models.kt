@@ -30,6 +30,7 @@ fun K4Song.isOwnedLocally(): Boolean =
 fun onlineSourceOf(song: K4Song): String = when {
     song.id.startsWith("yt_") -> "YouTube"
     song.id.startsWith("saavn_") -> "JioSaavn"
+    song.id.startsWith("spotify_") -> "Spotify"
     song.id.startsWith("local_") -> "Device"
     else -> "Online"
 }
@@ -136,9 +137,20 @@ fun parseClockToMs(value: String): Long {
     var total = 0L
     for (part in value.split(':')) {
         val n = part.toIntOrNull() ?: return 0L
-        total = total * 60 + n
+        if (n < 0) return 0L
+        // External clock text can be arbitrarily long; checked math turns overflow into
+        // "unknown" (0) instead of a wrapped-around duration.
+        total = try {
+            Math.addExact(Math.multiplyExact(total, 60L), n.toLong())
+        } catch (_: ArithmeticException) {
+            return 0L
+        }
     }
-    return total * 1000L
+    return try {
+        Math.multiplyExact(total, 1000L)
+    } catch (_: ArithmeticException) {
+        0L
+    }
 }
 
 /** K4Audio Room row -> K4 row (lossy: artist/album collapse to text, duration parsed). */

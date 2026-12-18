@@ -733,6 +733,13 @@ interface DatabaseAccessor {
     @Query("SELECT COUNT (*) FROM Event")
     fun eventsCount(): Flow<Int>
 
+    // SUM is NULL when Event is empty; collect as 0 ms. Units are milliseconds (Event.playTime).
+    @Query("SELECT SUM(playTime) FROM Event")
+    fun totalPlayTimeMs(): Flow<Long?>
+
+    @Query("SELECT SUM(playTime) FROM Event WHERE timestamp >= :sinceMs")
+    fun totalPlayTimeMsSince(sinceMs: Long): Flow<Long?>
+
     @Query("DELETE FROM Event")
     fun clearEvents()
 
@@ -767,6 +774,9 @@ interface DatabaseAccessor {
 
     @Query("UPDATE Song SET title = :title, artistsText = :artistsText, durationText = :durationText, thumbnailUrl = :thumbnailUrl WHERE id = :id")
     fun updateSongMetadata(id: String, title: String, artistsText: String?, durationText: String?, thumbnailUrl: String?)
+
+    @Query("UPDATE Song SET thumbnailUrl = :url WHERE id = :id AND (thumbnailUrl IS NULL OR TRIM(thumbnailUrl) = '')")
+    fun fillMissingSongArtwork(id: String, url: String)
 
     @Query("SELECT id FROM Song WHERE id LIKE '$LOCAL_KEY_PREFIX%' AND likedAt IS NULL AND totalPlayTimeMs = 0 AND id NOT IN (SELECT songId FROM SongPlaylistMap) AND id NOT IN (SELECT songId FROM Event) AND id NOT IN (SELECT songId FROM Lyrics)")
     fun unreferencedLocalSongIds(): List<String>
@@ -865,8 +875,9 @@ interface DatabaseAccessor {
             thumbnailUrl = mediaItem.mediaMetadata.artworkUri?.toString(),
             explicit = extras?.explicit == true
         ).let(block).also { song ->
-            // IGNORE leaves an existing row alone (keeps likes and play time); links below still apply.
-            insert(song)
+            if (insert(song) == -1L) {
+                song.thumbnailUrl?.takeIf(String::isNotBlank)?.let { fillMissingSongArtwork(song.id, it) }
+            }
         }
 
         extras?.albumId?.let { albumId ->
@@ -1005,12 +1016,13 @@ abstract class DatabaseInitializer protected constructor() : RoomDatabase() {
                     albumValues.put("title", cursor.getString(1))
                     db.insert("Album", CONFLICT_IGNORE, albumValues)
 
-                    db.execSQL(
-                        "UPDATE Song SET albumId = '${cursor.getString(0)}' WHERE albumId = ${
-                            cursor.getLong(
-                                2
-                            )
-                        }"
+                    val albumSongValues = ContentValues(1).apply { put("albumId", cursor.getString(0)) }
+                    db.update(
+                        table = "Song",
+                        conflictAlgorithm = CONFLICT_IGNORE,
+                        values = albumSongValues,
+                        whereClause = "albumId = ?",
+                        whereArgs = arrayOf(cursor.getLong(2).toString())
                     )
                 }
             }
@@ -1052,10 +1064,13 @@ abstract class DatabaseInitializer protected constructor() : RoomDatabase() {
                     artistValues.put("name", cursor.getString(1))
                     db.insert("Artist", CONFLICT_IGNORE, artistValues)
 
-                    db.execSQL(
-                        "UPDATE SongWithAuthors SET authorInfoId = '${cursor.getString(0)}' WHERE authorInfoId = ${
-                            cursor.getLong(2)
-                        }"
+                    val authorValues = ContentValues(1).apply { put("authorInfoId", cursor.getString(0)) }
+                    db.update(
+                        table = "SongWithAuthors",
+                        conflictAlgorithm = CONFLICT_IGNORE,
+                        values = authorValues,
+                        whereClause = "authorInfoId = ?",
+                        whereArgs = arrayOf(cursor.getLong(2).toString())
                     )
                 }
             }
@@ -1120,7 +1135,9 @@ abstract class DatabaseInitializer protected constructor() : RoomDatabase() {
                     while (cursor.moveToNext()) {
                         formatValues.put("songId", cursor.getString(0))
                         formatValues.put("loudnessDb", cursor.getFloatOrNull(1))
-                        formatValues.put("contentLength", cursor.getFloatOrNull(2))
+                        // contentLength is INTEGER: reading it as Float lost precision above 16 MiB.
+                        if (cursor.isNull(2)) formatValues.putNull("contentLength")
+                        else formatValues.put("contentLength", cursor.getLong(2))
                         db.insert("Format", CONFLICT_IGNORE, formatValues)
                     }
                 }
@@ -1199,6 +1216,7 @@ abstract class DatabaseInitializer protected constructor() : RoomDatabase() {
                         `thumbnailUrl` TEXT,
                         `likedAt` INTEGER,
                         `totalPlayTimeMs` INTEGER NOT NULL,
+                        `loudnessBoost` REAL,
                         PRIMARY KEY(`id`)
                     )
                 """.trimIndent()
@@ -1216,8 +1234,19 @@ abstract class DatabaseInitializer protected constructor() : RoomDatabase() {
     }
 
     class From23To24Migration : Migration(23, 24) {
-        override fun migrate(db: SupportSQLiteDatabase) =
-            db.execSQL("ALTER TABLE Song ADD COLUMN loudnessBoost REAL")
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // The v23 schema already carries loudnessBoost (fresh installs, and databases upgraded
+            // through the fixed From22To23); only databases that crossed the old From22To23 lack
+            // it. Adding the column twice crashes the upgrade, so add it only when missing.
+            val hasColumn = db.query(SimpleSQLiteQuery("PRAGMA table_info(Song)")).use { cursor ->
+                var found = false
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == "loudnessBoost") found = true
+                }
+                found
+            }
+            if (!hasColumn) db.execSQL("ALTER TABLE Song ADD COLUMN loudnessBoost REAL")
+        }
     }
 }
 

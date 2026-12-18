@@ -6,6 +6,7 @@ import android.content.ContentUris
 import android.net.Uri
 import android.provider.MediaStore
 import android.text.format.DateUtils
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
@@ -17,7 +18,7 @@ import com.k4music.app.R
 import com.k4music.android.models.Song
 import com.k4music.android.preferences.AppearancePreferences
 import com.k4music.android.service.LOCAL_KEY_PREFIX
-import com.k4music.android.service.isLocal
+import com.k4music.core.data.utils.redactedStackTrace
 import com.k4music.core.ui.utils.SongBundleAccessor
 import com.k4music.providers.innertube.Innertube
 import com.k4music.providers.innertube.models.bodies.ContinuationBody
@@ -95,7 +96,7 @@ val Song.asMediaItem: MediaItem
             MediaMetadata.Builder()
                 .setTitle(title)
                 .setArtist(artistsText)
-                .setArtworkUri(thumbnailUrl?.toUri())
+                .setArtworkUri(songArtwork(id, thumbnailUrl)?.toUri())
                 .setExtras(
                     SongBundleAccessor.bundle {
                         durationText = this@asMediaItem.durationText
@@ -105,13 +106,32 @@ val Song.asMediaItem: MediaItem
                 .build()
         )
         .setMediaId(id)
-        .setUri(
-            if (isLocal) localMediaStoreId(id)?.let {
-                ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, it)
-            } ?: Uri.EMPTY else id.toUri()
-        )
+        .setUri(playbackUri(id))
         .setCustomCacheKey(id)
         .build()
+
+internal fun playbackUri(id: String): Uri =
+    if (id.startsWith(LOCAL_KEY_PREFIX)) localMediaStoreId(id)?.let {
+        ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, it)
+    } ?: Uri.EMPTY else id.toUri()
+
+private val artworkVideoId = Regex("[A-Za-z0-9_-]{11}")
+private val spotifyArtworkId = Regex("spotify:image:([a-fA-F0-9]{40})")
+
+internal fun songArtwork(id: String, value: String?): String? {
+    val url = value?.trim().orEmpty()
+    if (url.isEmpty() || url.startsWith("${AudioMediaCursor.ALBUM_URI_BASE}/")) {
+        localArtwork(id, url)?.let { return it }
+    }
+    return when {
+        url.startsWith("//") -> "https:$url"
+        url.startsWith("http://", ignoreCase = true) -> "https://${url.substring(7)}"
+        spotifyArtworkId.matches(url) -> "https://i.scdn.co/image/${url.substringAfterLast(':')}"
+        url.isNotEmpty() -> url
+        artworkVideoId.matches(id) -> "https://i.ytimg.com/vi/$id/mqdefault.jpg"
+        else -> null
+    }
+}
 
 val Duration.formatted
     @Composable get() = toComponents { hours, minutes, _, _ ->
@@ -177,7 +197,11 @@ suspend fun Result<Innertube.PlaylistOrAlbumPage>.completed(
             continuation = null
         )
     )
-}.also { it.exceptionOrNull()?.printStackTrace() }
+}.also { result ->
+    result.exceptionOrNull()?.let { error ->
+        Log.w("Utils", "Loading the full playlist failed (${error.javaClass.simpleName})\n${error.redactedStackTrace()}")
+    }
+}
 
 fun <T> Flow<T>.onFirst(block: suspend (T) -> Unit): Flow<T> {
     var isFirst = true

@@ -1,6 +1,7 @@
 package com.k4music.android.utils
 
 import android.content.Context
+import android.util.Log
 import androidx.credentials.CreatePasswordRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CredentialManagerCallback
@@ -10,6 +11,7 @@ import androidx.credentials.PasswordCredential
 import androidx.credentials.exceptions.CreateCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
+import com.k4music.core.data.utils.redactedStackTrace
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -40,7 +42,9 @@ private suspend inline fun <T> wrapper(
             }
         }
     }.let {
-        it.exceptionOrNull()?.printStackTrace()
+        it.exceptionOrNull()?.let { error ->
+            Log.w("Credentials", "Credential operation failed (${error.javaClass.simpleName})\n${error.redactedStackTrace()}")
+        }
         it.getOrThrow()
     }
 }

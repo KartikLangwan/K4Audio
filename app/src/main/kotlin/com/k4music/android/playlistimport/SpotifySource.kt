@@ -5,6 +5,7 @@ import com.k4music.android.k4.parseClockToMs
 import com.k4music.android.k4.searchSaavnSongs
 import com.k4music.android.k4.toSongItem
 import com.k4music.android.utils.asMediaItem
+import com.k4music.core.data.utils.redactedStackTrace
 import com.k4music.providers.innertube.Innertube
 import com.k4music.providers.innertube.models.bodies.SearchBody
 import com.k4music.providers.innertube.requests.searchPage
@@ -15,15 +16,15 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -51,7 +52,7 @@ class SpotifySource(
     override val canRetryFailed = true
 
     override suspend fun candidates(track: FailedTrack): List<Candidate<MediaItem>> = retrying(attempts = 2) {
-        kotlinx.coroutines.withTimeoutOrNull(SEARCH_TIMEOUT_MS) { search("${track.title} ${track.artist}".trim()) }
+        withTimeoutOrNull(SEARCH_TIMEOUT_MS) { search("${track.title} ${track.artist}".trim()) }
             ?: throw PlaylistImportException(ImportError.Network, "Search timed out. Try again.")
     }.distinctBy { it.payload.mediaId }.take(8)
 
@@ -114,16 +115,16 @@ class SpotifySource(
         val query = "${want.title} ${want.artist}".trim()
         var searchFailed = false
         val candidates = try {
-            retrying(attempts = 2, pauseMs = retryPauseMs) { withTimeout(SEARCH_TIMEOUT_MS) { search(query) } }
-        } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
-            searchFailed = true
-            android.util.Log.w("SpotifySource", "Search timed out for '$query'")
-            emptyList()
+            retrying(attempts = 2, pauseMs = retryPauseMs) {
+                withTimeoutOrNull(SEARCH_TIMEOUT_MS) { search(query) }
+                    ?: throw PlaylistImportException(ImportError.Network, "Search timed out.")
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             searchFailed = true
-            android.util.Log.w("SpotifySource", "Search failed for '$query': ${error.message}")
+            // The user query is never logged; the redacted stack keeps the failure diagnosable.
+            android.util.Log.w("SpotifySource", "Catalog search failed (${error.javaClass.simpleName})\n${error.redactedStackTrace()}")
             emptyList()
         }
         val best = pickBestMatch(want.title, want.artist, want.durationMs, candidates)
@@ -191,21 +192,22 @@ class SpotifySource(
             val list = entity["trackList"] as? JsonArray ?: return null
             val tracks = list.mapNotNull { element ->
                 val track = element as? JsonObject ?: return@mapNotNull null
-                val title = track["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val title = (track["title"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
                 if (title.isEmpty()) return@mapNotNull null
                 WantedTrack(
                     title = title,
-                    artist = track["subtitle"]?.jsonPrimitive?.contentOrNull?.replace(' ', ' ')?.trim().orEmpty(),
-                    durationMs = track["duration"]?.jsonPrimitive?.longOrNull
+                    artist = (track["subtitle"] as? JsonPrimitive)?.contentOrNull?.replace(' ', ' ')?.trim().orEmpty(),
+                    durationMs = (track["duration"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0 }
                 )
             }
             val cover = runCatching {
                 entity["coverArt"]!!.jsonObject["sources"]!!.jsonArray
-                    .maxByOrNull { it.jsonObject["width"]?.jsonPrimitive?.intOrNull ?: 0 }
-                    ?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
+                    .maxByOrNull { ((it as? JsonObject)?.get("width") as? JsonPrimitive)?.intOrNull ?: 0 }
+                    ?.let { (it as? JsonObject)?.get("url") as? JsonPrimitive }
+                    ?.contentOrNull
             }.getOrNull()
             return SpotifyEmbed(
-                name = (entity["name"] ?: entity["title"])?.jsonPrimitive?.contentOrNull?.trim()
+                name = ((entity["name"] ?: entity["title"]) as? JsonPrimitive)?.contentOrNull?.trim()
                     .orEmpty().ifBlank { "Spotify playlist" },
                 thumbnail = cover,
                 tracks = tracks
@@ -215,25 +217,37 @@ class SpotifySource(
 }
 
 private suspend fun searchCatalogues(query: String): List<Candidate<MediaItem>> {
-    val youtube = runCatching {
+    val youtube = try {
         Innertube.searchPage(
             body = SearchBody(query = query, params = Innertube.SearchFilter.Song.value),
             fromMusicShelfRendererContent = Innertube.SongItem.Companion::from
         )?.getOrNull()?.items.orEmpty().mapNotNull { item ->
             val key = runCatching { item.key }.getOrNull() ?: return@mapNotNull null
+            // Skip just this item on a key/mediaId mismatch; failing the whole search would
+            // discard every other YouTube candidate with it.
+            val mediaItem = item.asMediaItem
+            if (mediaItem.mediaId != key) return@mapNotNull null
             Candidate(
                 title = item.info?.name.orEmpty(),
                 artist = item.authors?.joinToString("") { it.name.orEmpty() }.orEmpty(),
                 durationMs = item.durationText?.let(::parseClockToMs)?.takeIf { it > 0 },
-                payload = item.asMediaItem.also { check(it.mediaId == key) }
+                payload = mediaItem
             )
         }
-    }.getOrDefault(emptyList())
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        emptyList()
+    }
     // JioSaavn is a fallback for tracks YouTube Music cannot offer or if YouTube search fails
-    val saavn = runCatching {
+    val saavn = try {
         searchSaavnSongs(query).map { song ->
             Candidate(song.title, song.artist, song.durationMs.takeIf { it > 0 }, song.toSongItem().asMediaItem)
         }
-    }.getOrDefault(emptyList())
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        emptyList()
+    }
     return youtube + saavn
 }

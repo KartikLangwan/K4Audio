@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
+import android.content.pm.ServiceInfo
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -16,6 +17,8 @@ import androidx.core.content.getSystemService
 import androidx.media3.common.util.NotificationUtil.Importance
 import androidx.media3.common.util.UnstableApi
 import com.k4music.app.R
+import com.k4music.core.data.utils.redactedStackTrace
+import com.k4music.core.ui.utils.isAtLeastAndroid10
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.absoluteValue
 import kotlin.properties.PropertyDelegateProvider
@@ -28,7 +31,7 @@ abstract class NotificationChannels {
 
     private fun dispatch(onFailure: (Throwable) -> Unit = {}, action: () -> Unit): Result<Boolean> {
         fun execute() = runCatching(action).onFailure {
-            android.util.Log.e("K4 Audio", "Notification operation failed", it)
+            android.util.Log.e("K4 Audio", "Notification operation failed (${it.javaClass.simpleName})\n${it.redactedStackTrace()}")
             onFailure(it)
         }
         return if (Looper.myLooper() == Looper.getMainLooper()) execute().map { true }
@@ -85,7 +88,9 @@ abstract class NotificationChannels {
         ) = dispatch(onFailure = { s.stopSelf() }) {
                 upsertChannel(context)
                 val [id, notif] = createNotification(context, notification)
-                s.startForeground(id, notif)
+                // Explicit type (mediaPlayback, per the manifest): Android 14+ foreground starts must carry one.
+                if (isAtLeastAndroid10) s.startForeground(id, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                else s.startForeground(id, notif)
         }
 
         fun cancel(
@@ -100,8 +105,9 @@ abstract class NotificationChannels {
     private val index = AtomicInteger(1001)
 
     private fun randomNotificationId(): Int {
+        // Int.MIN_VALUE.absoluteValue() stays negative, so regenerate those too: fixed ids live in 1001..2001.
         var random = Random.nextInt().absoluteValue
-        while (random in 1001..2001) {
+        while (random < 0 || random in 1001..2001) {
             random = Random.nextInt().absoluteValue
         }
         return random

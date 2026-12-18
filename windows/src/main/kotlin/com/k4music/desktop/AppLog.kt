@@ -1,7 +1,7 @@
 package com.k4music.desktop
 
-import java.io.PrintWriter
-import java.io.StringWriter
+import com.k4music.core.data.utils.redactedStackTrace
+import com.k4music.core.data.utils.redactedUrlQueries
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -15,8 +15,8 @@ object AppLog {
     fun write(level: String, tag: String, message: String, error: Throwable?): Int {
         val line = buildString {
             append(LocalDateTime.now().format(stamp)).append(' ').append(level).append(' ')
-            append(tag).append(": ").append(message)
-            if (error != null) append('\n').append(StringWriter().also { error.printStackTrace(PrintWriter(it)) })
+            append(tag).append(": ").append(message.redactedUrlQueries())
+            if (error != null) append('\n').append(error.redactedStackTrace())
         }
         System.err.println(line)
         runCatching {

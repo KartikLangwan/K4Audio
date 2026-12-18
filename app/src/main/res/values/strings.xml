@@ -282,12 +282,7 @@
     <string name="pause_minimum_volume">Pause on minimum volume</string>
     <string name="pause_minimum_volume_description">Pause the player when you set your device volume to zero</string>
     <string name="audio">Audio</string>
-    <string name="permission_intro">For the best experience K4 Audio would like:
-
-• Notifications – playback controls and download progress
-• Music &amp; audio – show the songs stored on your device
-
-Both are optional. The app works fine without them.</string>
+    <string name="permission_intro">For the best experience K4 Audio would like:\n\n• Notifications – playback controls and download progress\n• Music &amp; audio – show the songs stored on your device\n\nBoth are optional. The app works fine without them.</string>
     <string name="permission_intro_continue">Continue</string>
     <string name="permission_intro_skip">Not now</string>
     <string name="audio_quality">Streaming quality</string>

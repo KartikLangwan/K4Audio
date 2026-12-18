@@ -28,7 +28,7 @@ Published downloads are in this repository's [**Releases**](https://github.com/K
 | **File** | [K4Audio-v2.14.30-RELEASE.apk](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.30/K4Audio-v2.14.30-RELEASE.apk) | [K4Audio-Setup-2.14.30.exe](https://github.com/KartikLangwan/K4Audio/releases/download/v2.14.30/K4Audio-Setup-2.14.30.exe) |
 | **Requires** | Android 7.0+, 64-bit ARM (arm64-v8a) | Windows 10 / 11, 64-bit, WebView2 (built into Windows 11) |
 | **Size** | 27.8 MB | 54.1 MB |
-| **SHA-256** | `5CEC4EA1A02851A7B5ADF1147B2ACDBF859499F625A168E21A6761A8DB409A3F` | `54C8859BD3C9838F10124F916083828D723BE77FB5B10A8231B63145B9FA669E` |
+| **SHA-256** | `5CEC4EA1A02851A7B5ADF1147B2ACDBF859499F625A168E21A6761A8DB409A3F` | `C26D9E26E70F499A0A789C52B311636F2AE778C07E0A0817D6FB18158C146B07` |
 
 Android and Windows always share one version number: both are 2.14.30. Install the file over your current app; your library, likes, downloads and history stay. The Windows app is now the lighter Rust build: it installs next to the older Windows app and imports its library on first start (you can uninstall the old one afterwards). Libraries backed up from 2.14.26 need 2.14.26 or newer to restore.
 
@@ -46,6 +46,21 @@ Android and Windows always share one version number: both are 2.14.30. Install t
 - **Lighter covers:** rows, cards and the dock load pictures at the size they are shown.
 - **Fixes:** the heart is right for the song you were playing when the app reopens, Discover's top card is readable, a restored queue can't pick up an old radio, and a missing audio engine is reported at start. Android: tidier permission note.
 - Your library comes across: on first start the Windows app imports the library from the older Windows app.
+
+## 2.14.30 in numbers (Windows)
+
+Measured on the same PC with the same songs (whole app, including its WebView), 2.14.27 → 2.14.30:
+
+| | 2.14.27 | 2.14.30 |
+| --- | --- | --- |
+| Installer | 116.2 MB | **54.1 MB** |
+| Memory, playing from the tray | 190–220 MB | **72–92 MB** |
+| Memory, playing with the window open | 199–222 MB | **~170 MB** |
+| YouTube lookup start-up | ~2.2 s | **~0.5 s** |
+| Picture pixels decoded for one screen of songs | 6.07 M | **0.49 M** |
+| CPU while hidden in the tray | drawing kept running | **~2 % of one core, GPU idle** |
+
+Android 2.14.30 is 27.8 MB and installs over 2.14.27.
 
 ## Earlier: what's new in 2.14.27
 

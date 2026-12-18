@@ -92,12 +92,15 @@ fn describe(r: Release, installed: bool) -> Update {
 }
 
 fn installer_of(a: &Asset, tag: &str, version: &str) -> Option<Installer> {
-    let name = format!("K4 Audio_{version}_x64-setup.exe");
+    // GitHub turns spaces in asset names into dots, so "K4 Audio_…" is served as "K4.Audio_…";
+    // releases also carry the plain K4Audio-Setup name the website links to.
+    let names = [format!("K4Audio-Setup-{version}.exe"), format!("K4.Audio_{version}_x64-setup.exe"), format!("K4 Audio_{version}_x64-setup.exe")];
+    let name = names.iter().find(|n| **n == a.name)?;
     let sha256 = a.digest.as_deref()?.strip_prefix("sha256:")?.to_ascii_lowercase();
     let mut expected = reqwest::Url::parse(RELEASE_PAGE).ok()?;
-    expected.path_segments_mut().ok()?.extend(["download", tag, &name]);
+    expected.path_segments_mut().ok()?.extend(["download", tag, name]);
     let actual = reqwest::Url::parse(&a.browser_download_url).ok()?;
-    let ok = a.name == name
+    let ok = a.name == *name
         && sha256.len() == 64
         && sha256.bytes().all(|b| b.is_ascii_hexdigit())
         && (1..=MAX_INSTALLER).contains(&a.size)
@@ -295,6 +298,11 @@ mod tests {
         let url = "https://github.com/KartikLangwan/K4Audio/releases/download/v9.0/K4%20Audio_9.0_x64-setup.exe";
         let select = |asset: Asset| installer_of(&asset, "v9.0", "9.0");
         assert!(select(asset(name, url, Some(&sum))).is_some());
+        let plain = "https://github.com/KartikLangwan/K4Audio/releases/download/v9.0/K4Audio-Setup-9.0.exe";
+        assert!(select(asset("K4Audio-Setup-9.0.exe", plain, Some(&sum))).is_some());
+        let dotted = "https://github.com/KartikLangwan/K4Audio/releases/download/v9.0/K4.Audio_9.0_x64-setup.exe";
+        assert!(select(asset("K4.Audio_9.0_x64-setup.exe", dotted, Some(&sum))).is_some());
+        assert!(select(asset("K4Audio-Setup-9.1.exe", plain, Some(&sum))).is_none());
         assert!(select(asset(name, url, None)).is_none());
         assert!(select(asset(name, url, Some("sha256:zz"))).is_none());
         assert!(select(asset("K4Audio-Setup-9.0.exe", url, Some(&sum))).is_none());
@@ -321,7 +329,8 @@ mod tests {
         let nsis = || asset("K4 Audio_99.0.0_x64-setup.exe", "https://github.com/KartikLangwan/K4Audio/releases/download/v99.0.0/K4%20Audio_99.0.0_x64-setup.exe", Some(&digest));
         let describe_with = |assets, installed| describe(Release { tag_name: "v99.0.0".into(), body: None, assets }, installed);
         assert!(describe_with(vec![legacy(), nsis()], true).installable);
-        assert!(!describe_with(vec![legacy()], true).installable);
+        // From 2.14.30 the plain K4Audio-Setup name is the Rust installer too.
+        assert!(describe_with(vec![legacy()], true).installable);
         assert!(!describe_with(vec![legacy(), nsis()], false).installable);
     }
 

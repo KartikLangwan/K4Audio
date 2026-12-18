@@ -26,9 +26,9 @@ try {
   await page.goto(`${BASE}/#/home`)
   await page.waitForSelector('.trow')
   check('home renders quick picks', (await page.locator('.trow').count()) >= 8)
-  await page.waitForFunction(() => document.querySelector('.home-developer-strip img')?.naturalWidth > 0)
+  await page.waitForFunction(() => document.querySelector('.home-developer img')?.naturalWidth > 0)
   check('Home uses the loaded personal logo and keeps the K4 app logo', await page.evaluate(() =>
-    document.querySelector('.home-developer-strip img')?.getAttribute('src') === '/kartik-profile.webp' &&
+    document.querySelector('.home-developer img')?.getAttribute('src') === '/kartik-profile.webp' &&
     Boolean(document.querySelector('.brand img[src="/k4_logo.png"]'))))
   for (const [id, url] of [['home-developer-portfolio', 'https://kartiklangwan.runs-on.dev/'], ['home-developer-github', 'https://github.com/kartiklangwan']]) {
     await page.locator(`#${id}`).focus()

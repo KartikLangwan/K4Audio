@@ -920,20 +920,25 @@ async function screenHome(): Promise<string> {
   const section = (title: string, sub: string, body: string, more = '') => `<section class="home-shelf"><div class="activity-heading"><div><h3 class="section-title">${esc(title)}</h3>${sub ? `<p class="section-sub">${esc(sub)}</p>` : ''}</div>${more}</div>${body}</section>`
   return `
     <section class="home-welcome" aria-labelledby="home-greeting">
-      <h2 class="screen-title" id="home-greeting">${esc(greeting())}</h2>
-      ${jump.length ? `<div class="activity-heading"><h3 class="section-title" id="listening-activity">Jump back in</h3><a id="home-history-link" class="btn sm developer-link" href="#/history">View history</a></div><div class="jump-grid">${jump.map(shortcut).join('')}</div>` : `<div class="quick-row">${tile('#/favorites', 'heart', 'Favorites')}${tile('#/history', 'history', 'History')}${tile('#/downloads', 'download', 'Downloads')}${tile('#/playlists', 'playlist', 'Playlists')}</div>`}
+      <div class="home-intro">
+        <h2 class="screen-title" id="home-greeting">${esc(greeting())}</h2>
+        <div class="home-developer">
+          <img src="${developer.avatar}" alt="" width="42" height="42" decoding="async">
+          <div><strong>${developer.name}</strong><p>${developer.role}</p></div>
+        </div>
+        <nav class="home-developer-links" aria-label="Developer links">
+          ${developerLinks('home')}
+          <a id="home-developer-about" class="btn sm developer-link" href="#/settings/about">About the developer</a>
+        </nav>
+      </div>
+      ${jump.length ? `<div class="activity-heading"><h3 class="section-title" id="listening-activity">Jump back in</h3><a id="home-history-link" class="btn sm developer-link" href="#/history">View history</a></div><div class="jump-grid">${jump.map(shortcut).join('')}</div>` : ''}
     </section>
+    <div class="quick-row">${tile('#/favorites', 'heart', 'Favorites')}${tile('#/history', 'history', 'History')}${tile('#/downloads', 'download', 'Downloads')}${tile('#/playlists', 'playlist', 'Playlists')}</div>
     ${trending.length ? section('Trending now', 'What India is playing this week', shelfRow(trending.slice(0, 20).map((t) => songCard(t, 'trending')).join('')), '<a class="btn sm" href="#/discover">Show all</a>') : (homeLoading ? shelfSkeletonHTML() : '')}
     ${newHomeSongs.length ? section('New for you', `Fresh releases from ${YEAR}`, shelfRow(newHomeSongs.map((t) => songCard(t, 'home-new')).join(''))) : ''}
     ${releases.slice(0, 2).map((x) => section(x.title, '', shelfRow(x.cards.map(cardHTML).join('')))).join('')}
     ${section('Quick picks', madeFor, `<div class="qp-grid">${h.picks.slice(0, 16).map((t, i) => rowHTML(t, i, 'home-quick')).join('') || (homeLoading ? skeletonRowsHTML(6) : '<p class="section-sub" style="padding:14px">Play a song and your picks will show up here.</p>')}</div>`)}
-    ${h.shelves.map((x) => section(x.title, '', shelfRow(x.cards.map(cardHTML).join('')))).join('')}
-    ${jump.length ? `<div class="quick-row">${tile('#/favorites', 'heart', 'Favorites')}${tile('#/history', 'history', 'History')}${tile('#/downloads', 'download', 'Downloads')}${tile('#/playlists', 'playlist', 'Playlists')}</div>` : ''}
-    <section class="home-developer-strip glass" aria-label="About the developer">
-      <img src="${developer.avatar}" alt="" width="42" height="42" decoding="async">
-      <div><strong>${developer.name}</strong><p>${developer.role}</p></div>
-      <nav class="home-developer-links" aria-label="Developer links">${developerLinks('home')}<a id="home-developer-about" class="btn sm developer-link" href="#/settings/about">About the developer</a></nav>
-    </section>`
+    ${h.shelves.map((x) => section(x.title, '', shelfRow(x.cards.map(cardHTML).join('')))).join('')}`
 }
 
 /* --------------------------------------------------------------- discover */
